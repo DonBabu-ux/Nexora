@@ -23,7 +23,7 @@ Required:
 - `CORS_ORIGINS=https://<your-frontend-domain>` (if any web client)
 - `PAYSTACK_SECRET_KEY`, `PAYSTACK_PUBLIC_KEY`, `PAYSTACK_WEBHOOK_SECRET`
 - `PAYSTACK_CURRENCY=KES`
-- `PAYSTACK_CALLBACK_URL=https://<your-callback-domain>/payment/callback` (mobile deep link / hosted callback)
+- `PAYSTACK_CALLBACK_URL=https://<your-callback-domain>/payment/callback` (frontend deep link / hosted callback)
 
 ## 3) Paystack (live)
 - Dashboard webhook URL: `https://<your-api-domain>/api/v1/payments/webhook/paystack`
@@ -31,7 +31,7 @@ Required:
 - Server verifies HMAC SHA512 and verifies transaction with Paystack before activating entitlement.
 
 ## 4) Mobile app (React Native)
-- Set `mobile/src/lib/config.js` -> `API_BASE_URL` to your deployed backend.
+- Set `frontend/src/lib/config.ts` -> `API_BASE_URL` to your deployed backend.
 - APK is built by GitHub Actions workflow `.github/workflows/android-build.yml` (artifact `NEXORA-debug-apk`).
 
 ## 5) End-to-end VPN (real)

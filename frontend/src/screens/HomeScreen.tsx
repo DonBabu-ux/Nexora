@@ -5,13 +5,15 @@ import {storage} from '../lib/storage';
 import {vpn} from '../lib/vpn';
 import {Card, H1, Muted, Btn} from '../components/UI';
 
-export default function HomeScreen({navigation, onLogout}) {
-  const [user, setUser] = useState(null);
-  const [sub, setSub] = useState(null);
+type Props = { navigation: any; onLogout: () => Promise<void> | void };
+
+export default function HomeScreen({navigation, onLogout}: Props) {
+  const [user, setUser] = useState<any>(null);
+  const [sub, setSub] = useState<any>(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [vpnState, setVpnState] = useState('DISCONNECTED');
-  const [sessionId, setSessionId] = useState(null);
+  const [sessionId, setSessionId] = useState<string | null>(null);
 
   async function load() {
     setErr('');
@@ -24,15 +26,13 @@ export default function HomeScreen({navigation, onLogout}) {
         const st = await vpn.getStatus();
         if (st?.state) setVpnState(st.state);
       }
-    } catch (e) { setErr(e.message || 'Failed to load account'); }
+    } catch (e: any) { setErr(e.message || 'Failed to load account'); }
   }
 
   useEffect(() => { load(); }, []);
 
   async function ensureKeys() {
-    let keys = await storage.getUser().then(() => null);
-    // store keys in AsyncStorage via direct keys
-    const {default: AsyncStorage} = await import('@react-native-async-storage/async-storage');
+    const AsyncStorage = (await import('@react-native-async-storage/async-storage')).default;
     const priv = await AsyncStorage.getItem('nexora_wg_private');
     const pub = await AsyncStorage.getItem('nexora_wg_public');
     if (priv && pub) return {privateKey: priv, publicKey: pub};
@@ -42,13 +42,22 @@ export default function HomeScreen({navigation, onLogout}) {
     return kp;
   }
 
+  async function getOrCreateDeviceId() {
+    const AsyncStorage = (await import('@react-native-async-storage/async-storage')).default;
+    let id = await AsyncStorage.getItem('nexora_device_id');
+    if (id) return id;
+    // Local placeholder id; production should register via /api/v1/devices (PoP) and use returned device id.
+    id = 'dev_' + Math.random().toString(36).slice(2, 12);
+    await AsyncStorage.setItem('nexora_device_id', id);
+    return id;
+  }
+
   async function onConnect() {
     setErr(''); setBusy(true);
     try {
       if (!vpn.available()) throw new Error('VPN module available only on Android native build.');
       const keys = await ensureKeys();
-      // Create a backend session and receive WireGuard config template
-      const res = await api.post('/api/v1/connections/connect', {
+      const res: any = await api.post('/api/v1/connections/connect', {
         deviceId: (await getOrCreateDeviceId()),
         mode: 'everyday',
         clientPublicKey: keys.publicKey,
@@ -58,20 +67,10 @@ export default function HomeScreen({navigation, onLogout}) {
       await vpn.connect(config);
       setSessionId(res?.session?.id || null);
       setVpnState('CONNECTED');
-    } catch (e) {
+    } catch (e: any) {
       setErr(e.message || 'Connect failed');
       setVpnState('ERROR');
     } finally { setBusy(false); }
-  }
-
-  async function getOrCreateDeviceId() {
-    const {default: AsyncStorage} = await import('@react-native-async-storage/async-storage');
-    let id = await AsyncStorage.getItem('nexora_device_id');
-    if (id) return id;
-    // simple local device id; real registration uses /api/v1/devices with PoP proof.
-    id = 'dev_' + Math.random().toString(36).slice(2, 12);
-    await AsyncStorage.setItem('nexora_device_id', id);
-    return id;
   }
 
   async function onDisconnect() {
@@ -80,7 +79,7 @@ export default function HomeScreen({navigation, onLogout}) {
       if (vpn.available()) await vpn.disconnect();
       if (sessionId) await api.post(`/api/v1/connections/${sessionId}/disconnect`, {}, {auth: true}).catch(() => {});
       setVpnState('DISCONNECTED');
-    } catch (e) { setErr(e.message || 'Disconnect failed'); }
+    } catch (e: any) { setErr(e.message || 'Disconnect failed'); }
     finally { setBusy(false); }
   }
 

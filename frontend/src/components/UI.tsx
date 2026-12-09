@@ -1,13 +1,13 @@
 import React from 'react';
-import {View, Text, TextInput, TouchableOpacity, StyleSheet} from 'react-native';
+import {View, Text, TextInput, TouchableOpacity, StyleSheet, type ViewProps, type TextProps, type TextInputProps} from 'react-native';
 
-export function Screen({children}) { return <View style={s.screen}>{children}</View>; }
-export function Card({children}) { return <View style={s.card}>{children}</View>; }
-export function H1({children}) { return <Text style={s.h1}>{children}</Text>; }
-export function Muted({children, style}) { return <Text style={[s.muted, style]}>{children}</Text>; }
-export function Label({children}) { return <Text style={s.label}>{children}</Text>; }
-export function Input(props) { return <TextInput placeholderTextColor="#6f8693" style={s.input} {...props} />; }
-export function Btn({title, onPress, variant='primary', disabled}) {
+export function Screen({children}: {children: React.ReactNode}) { return <View style={s.screen}>{children}</View>; }
+export function Card({children}: {children: React.ReactNode}) { return <View style={s.card}>{children}</View>; }
+export function H1({children}: {children: React.ReactNode}) { return <Text style={s.h1}>{children}</Text>; }
+export function Muted({children, style}: {children: React.ReactNode; style?: any}) { return <Text style={[s.muted, style]}>{children}</Text>; }
+export function Label({children}: {children: React.ReactNode}) { return <Text style={s.label}>{children}</Text>; }
+export function Input(props: TextInputProps) { return <TextInput placeholderTextColor="#6f8693" style={s.input} {...props} />; }
+export function Btn({title, onPress, variant='primary', disabled}: {title: string; onPress?: () => void; variant?: 'primary'|'ghost'; disabled?: boolean}) {
   return (
     <TouchableOpacity onPress={onPress} disabled={disabled} style={[s.btn, variant==='ghost'&&s.btnGhost, disabled&&{opacity:0.6}]}>
       <Text style={[s.btnText, variant==='ghost'&&s.btnTextGhost]}>{title}</Text>

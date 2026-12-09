@@ -4,8 +4,10 @@ import {api} from '../lib/api';
 import {CONFIG} from '../lib/config';
 import {Card, H1, Muted, Btn} from '../components/UI';
 
+type Plan = { code: string; name: string; currency: string; priceMinor: number; deviceLimit: number; active: boolean };
+
 export default function PlansScreen() {
-  const [plans, setPlans] = useState([]);
+  const [plans, setPlans] = useState<Plan[]>([]);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState('');
@@ -13,23 +15,23 @@ export default function PlansScreen() {
   useEffect(() => {
     (async () => {
       try {
-        const res = await api.get('/api/v1/plans');
-        setPlans((res.plans || []).filter(p => p.active));
-      } catch (e) { setErr(e.message); }
+        const res: any = await api.get('/api/v1/plans');
+        setPlans(((res.plans || []) as Plan[]).filter(p => p.active));
+      } catch (e: any) { setErr(e.message); }
     })();
   }, []);
 
-  async function buy(planCode) {
+  async function buy(planCode: string) {
     setErr(''); setMsg(''); setBusy(planCode);
     try {
-      const res = await api.post('/api/v1/payments/initialize', {planCode, callbackUrl: CONFIG.PAYSTACK_CALLBACK_URL}, {auth: true});
+      const res: any = await api.post('/api/v1/payments/initialize', {planCode, callbackUrl: CONFIG.PAYSTACK_CALLBACK_URL}, {auth: true});
       if (res.authorizationUrl) {
         setMsg('Opening secure Paystack checkout...');
         await Linking.openURL(res.authorizationUrl);
       } else {
         setErr('No checkout URL returned. Check Paystack config.');
       }
-    } catch (e) { setErr(e.message || 'Checkout failed'); }
+    } catch (e: any) { setErr(e.message || 'Checkout failed'); }
     finally { setBusy(''); }
   }
 

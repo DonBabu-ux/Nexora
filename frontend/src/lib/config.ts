@@ -2,4 +2,4 @@
 export const CONFIG = {
   API_BASE_URL: 'https://nexora-control-plane.onrender.com',
   PAYSTACK_CALLBACK_URL: 'https://sparklewebapp.vercel.app/payment/callback',
-};
+} as const;

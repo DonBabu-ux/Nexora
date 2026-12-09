@@ -8,7 +8,14 @@ import SignupScreen from './screens/SignupScreen';
 import HomeScreen from './screens/HomeScreen';
 import PlansScreen from './screens/PlansScreen';
 
-const Stack = createNativeStackNavigator();
+export type RootStackParamList = {
+  Login: undefined;
+  Signup: undefined;
+  Home: undefined;
+  Plans: undefined;
+};
+
+const Stack = createNativeStackNavigator<RootStackParamList>();
 const theme = {
   ...DefaultTheme,
   colors: {...DefaultTheme.colors, background: '#0a1014', card: '#121d24', text: '#ecf3f5', border: '#22343f', primary: '#2dd4bf'},

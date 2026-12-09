@@ -9,7 +9,7 @@ on:
 
 jobs:
   build-apk:
-    name: Build Android APK (React Native)
+    name: Build Android APK (React Native frontend)
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -32,7 +32,7 @@ jobs:
         uses: android-actions/setup-android@v3
 
       - name: Install mobile dependencies
-        working-directory: mobile
+        working-directory: frontend
         run: npm install
 
       - name: Set up Gradle
@@ -41,12 +41,12 @@ jobs:
           gradle-version: 8.8
 
       - name: Build debug APK
-        working-directory: mobile/android
+        working-directory: frontend/android
         run: gradle assembleDebug --stacktrace
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: NEXORA-debug-apk
-          path: mobile/android/app/build/outputs/apk/debug/*.apk
+          path: frontend/android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error

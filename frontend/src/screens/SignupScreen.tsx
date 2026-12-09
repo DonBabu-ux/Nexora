@@ -2,9 +2,11 @@ import React, {useState} from 'react';
 import {ScrollView, Text} from 'react-native';
 import {api} from '../lib/api';
 import {storage} from '../lib/storage';
-import {Screen, Card, H1, Muted, Label, Input, Btn} from '../components/UI';
+import {Card, H1, Muted, Label, Input, Btn} from '../components/UI';
 
-export default function SignupScreen({navigation, onAuthed}) {
+type Props = { navigation: any; onAuthed: () => void };
+
+export default function SignupScreen({navigation, onAuthed}: Props) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [err, setErr] = useState('');
@@ -14,10 +16,10 @@ export default function SignupScreen({navigation, onAuthed}) {
     setErr(''); setLoading(true);
     try {
       await api.post('/api/v1/auth/register', {email: email.trim(), password});
-      const res = await api.post('/api/v1/auth/login', {email: email.trim(), password});
+      const res: any = await api.post('/api/v1/auth/login', {email: email.trim(), password});
       await storage.setSession(res);
       onAuthed();
-    } catch (e) { setErr(e.message || 'Sign up failed'); }
+    } catch (e: any) { setErr(e.message || 'Sign up failed'); }
     finally { setLoading(false); }
   }
 
