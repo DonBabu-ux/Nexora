@@ -8,11 +8,13 @@ import {Card} from '../../components/cards/Card';
 import {Title, Body, H2, Mono} from '../../components/common/Text';
 import {Button} from '../../components/buttons/Button';
 import {colors} from '../../theme';
+import {ensureRegisteredDevice, findRegisteredDevice, loadOrCreateLocalKeys} from '../devices/deviceRegistration';
 
 export default function HomeScreen() {
   const {state, setState, setSessionId, setError, sessionId, lastError} = useVpnStore();
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
+  const [deviceStatus, setDeviceStatus] = useState('Device registration not checked yet.');
 
   async function refreshStatus() {
     if (!vpn.available()) { setStatusMsg('Native VPN module unavailable (Android build required).'); return; }
@@ -20,37 +22,38 @@ export default function HomeScreen() {
     if (st?.state) setState(st.state as any);
   }
 
-  useEffect(() => { refreshStatus().catch(() => {}); }, []);
-
-  async function ensureKeys() {
-    const AsyncStorage = (await import('@react-native-async-storage/async-storage')).default;
-    const priv = await AsyncStorage.getItem('nexora_wg_private');
-    const pub = await AsyncStorage.getItem('nexora_wg_public');
-    if (priv && pub) return {privateKey: priv, publicKey: pub};
-    const kp = await vpn.generateKeyPair();
-    await AsyncStorage.setItem('nexora_wg_private', kp.privateKey);
-    await AsyncStorage.setItem('nexora_wg_public', kp.publicKey);
-    return kp;
+  // Read-only device status check: reports whether THIS device's key is
+  // already registered to the signed-in user. Never registers anything and
+  // never invents a device id.
+  async function checkDeviceStatus() {
+    try {
+      const keys = await loadOrCreateLocalKeys();
+      const reg = await findRegisteredDevice(keys.wgPublicKey);
+      setDeviceStatus(reg
+        ? `Device registered (${reg.id.slice(-6)}).`
+        : 'Device not registered yet — first Connect registers it with proof-of-possession.');
+    } catch {
+      setDeviceStatus('Device status unavailable (sign-in or Android native build required).');
+    }
   }
 
-  async function getOrCreateDeviceId() {
-    const AsyncStorage = (await import('@react-native-async-storage/async-storage')).default;
-    let id = await AsyncStorage.getItem('nexora_device_id');
-    if (id) return id;
-    // Placeholder until M2 device registration (PoP) is wired in-app.
-    id = 'dev_' + Math.random().toString(36).slice(2, 12);
-    await AsyncStorage.setItem('nexora_device_id', id);
-    return id;
-  }
+  useEffect(() => {
+    refreshStatus().catch(() => {});
+    checkDeviceStatus().catch(() => {});
+  }, []);
 
   async function onConnect() {
     setBusy(true); setError(null);
     try {
       if (!vpn.available()) throw new Error('VPN module available only on an Android native build.');
       setState('CONNECTING');
-      const keys = await ensureKeys();
-      const res: any = await api.post('/api/v1/connections/connect', { deviceId: (await getOrCreateDeviceId()), mode: 'everyday', clientPublicKey: keys.publicKey }, {auth: true});
-      const config = String(res.wireguardConfigTemplate || '').replace('<CLIENT_PRIVATE_KEY_ON_DEVICE>', keys.privateKey);
+      // Real M2 registration: ensures local WG + Ed25519 PoP keys exist and
+      // that this device is registered (PoP-verified) to the signed-in user.
+      // Throws descriptively on failure — there is no placeholder fallback.
+      const identity = await ensureRegisteredDevice();
+      setDeviceStatus(`Device registered (${identity.deviceId.slice(-6)}).`);
+      const res: any = await api.post('/api/v1/connections/connect', { deviceId: identity.deviceId, mode: 'everyday', clientPublicKey: identity.wgPublicKey }, {auth: true});
+      const config = String(res.wireguardConfigTemplate || '').replace('<CLIENT_PRIVATE_KEY_ON_DEVICE>', identity.wgPrivateKey);
       await vpn.connect(config);
       setSessionId(res?.session?.id || null);
       // Do not claim connected until native reports it.
@@ -93,12 +96,13 @@ export default function HomeScreen() {
         ) : (
           <Button title={busy ? 'Connecting...' : 'Connect VPN'} onPress={onConnect} disabled={busy} />
         )}
-        <Button title="Refresh status" onPress={refreshStatus} variant="ghost" />
+        <Button title="Refresh status" onPress={() => { refreshStatus().catch(() => {}); checkDeviceStatus().catch(() => {}); }} variant="ghost" />
       </Card>
       <Card>
         <H2>Quick status</H2>
         <Body style={{marginTop:8}}>Mode: Everyday Protection (default)</Body>
         <Body>Protocol: WireGuard</Body>
+        <Body>{deviceStatus}</Body>
         <Body>Gateway: selected by control plane (when configured)</Body>
         <Body>Leak/DNS/IPv6 checks: not run (honest).</Body>
       </Card>

@@ -41,6 +41,21 @@ export async function createConnectionSession({ userId, body }) {
     const err = new Error('Device not found or not active'); err.status = 403; err.code = 'DEVICE_NOT_ACTIVE'; throw err;
   }
 
+  // The tunnel can only be issued for the exact public key registered to this
+  // device at registration time (PoP-verified). A different client key must
+  // register as a device first; otherwise anyone who learns a deviceId could
+  // obtain tunnel config for an arbitrary keypair.
+  const [kRows] = await pool.query(
+    `SELECT 1 AS ok FROM device_public_keys
+     WHERE device_id = ? AND public_key = ? AND active = 1 LIMIT 1`,
+    [body.deviceId, body.clientPublicKey]
+  );
+  if (!kRows.length) {
+    const err = new Error('clientPublicKey does not match the registered device key');
+    err.status = 403; err.code = 'DEVICE_KEY_MISMATCH'; throw err;
+  }
+  await pool.query('UPDATE vpn_devices SET last_seen_at = NOW() WHERE id = ?', [body.deviceId]);
+
   // Pick gateway
   const server = await getRecommendedServer(body.mode, body.region);
   if (!server) {

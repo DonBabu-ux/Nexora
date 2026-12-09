@@ -1,40 +1,140 @@
-import React, {useEffect, useState} from 'react';
-import {Text} from 'react-native';
+import React, {useCallback, useEffect, useState} from 'react';
+import {Alert, Text} from 'react-native';
 import {api} from '../../lib/api';
-import {storage} from '../../lib/storage';
 import {useAuthStore} from '../../store/authStore';
 import {Screen} from '../../components/common/Screen';
 import {Card} from '../../components/cards/Card';
 import {Title, Body, H2} from '../../components/common/Text';
 import {Button} from '../../components/buttons/Button';
 import {colors} from '../../theme';
+import {
+  clearLocalDeviceIdentity,
+  forgetStoredDeviceId,
+  getStoredDeviceId,
+  listMyDevices,
+  type RegisteredDevice,
+} from '../devices/deviceRegistration';
 
 export default function ProfileScreen({navigation}: any) {
   const logout = useAuthStore((s) => s.logout);
   const [me, setMe] = useState<any>(null);
+  const [devices, setDevices] = useState<RegisteredDevice[]>([]);
   const [err, setErr] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busyId, setBusyId] = useState('');
 
-  useEffect(() => { (async () => {
-    try { setMe(await api.get('/api/v1/subscriptions/me', {auth:true})); }
-    catch (e:any) { setErr(e.message || 'Failed to load profile'); }
-  })(); }, []);
+  const loadAll = useCallback(async () => {
+    setErr('');
+    try {
+      const [meRes, devs] = await Promise.all([
+        api.get('/api/v1/subscriptions/me', {auth: true}).catch(() => null),
+        listMyDevices().catch(() => [] as RegisteredDevice[]),
+      ]);
+      setMe(meRes);
+      setDevices(devs);
+    } catch (e: any) {
+      setErr(e.message || 'Failed to load profile');
+    }
+  }, []);
+
+  useEffect(() => { loadAll(); }, [loadAll]);
+
+  async function onRevoke(device: RegisteredDevice) {
+    Alert.alert(
+      'Revoke device?',
+      'This device will no longer be authorized to connect, and its sessions will be revoked.',
+      [
+        {text: 'Cancel', style: 'cancel'},
+        {
+          text: 'Revoke',
+          style: 'destructive',
+          onPress: async () => {
+            setBusyId(device.id); setErr(''); setMsg('');
+            try {
+              await api.post(`/api/v1/devices/${device.id}/revoke`, {}, {auth: true});
+              const storedId = await getStoredDeviceId();
+              if (storedId === device.id) await forgetStoredDeviceId();
+              setMsg('Device revoked.');
+              await loadAll();
+            } catch (e: any) {
+              setErr(e.message || 'Revoke failed');
+            } finally { setBusyId(''); }
+          },
+        },
+      ],
+    );
+  }
+
+  function onResetIdentity() {
+    Alert.alert(
+      'Reset local device identity?',
+      'Local keys on this device will be deleted. The server-side device record remains until revoked. The next Connect will generate a new identity and register it.',
+      [
+        {text: 'Cancel', style: 'cancel'},
+        {
+          text: 'Reset identity',
+          style: 'destructive',
+          onPress: async () => {
+            setErr(''); setMsg('');
+            try {
+              await clearLocalDeviceIdentity();
+              setMsg('Local device identity cleared. It will be regenerated on next Connect.');
+            } catch (e: any) {
+              setErr(e.message || 'Reset failed');
+            }
+          },
+        },
+      ],
+    );
+  }
 
   return (
     <Screen>
       <Card>
         <Title>Profile</Title>
         {err ? <Text style={{color:'#fca5a5', marginTop:8}}>{err}</Text> : null}
+        {msg ? <Text style={{color:'#9be8da', marginTop:8}}>{msg}</Text> : null}
         <Body style={{marginTop:10}}>Email: {me?.user?.email || '—'}</Body>
         <Body>Plan: {me?.plan?.name || me?.user?.planTier || 'Essential'} ({me?.user?.billingStatus || 'none'})</Body>
       </Card>
       <Card>
         <H2>Account & billing</H2>
         <Button title="Plans & Billing" onPress={() => navigation.getParent()?.navigate('Plans')} />
-        <Button title="Refresh" variant="ghost" onPress={async () => { try { setMe(await api.get('/api/v1/subscriptions/me', {auth:true})); } catch(e:any){ setErr(e.message);} }} />
+        <Button title="Refresh" variant="ghost" onPress={loadAll} />
       </Card>
       <Card>
-        <H2>Devices / Settings</H2>
-        <Body>Device management, PrivateSphere, DataSense settings, and legal pages will be wired as features are implemented.</Body>
+        <H2>Devices</H2>
+        <Body style={{marginTop:6}}>
+          Devices registered to your account. Only public keys are stored server-side.
+        </Body>
+        {devices.length === 0 ? (
+          <Body style={{marginTop:10}}>No devices registered yet. Connect from Home to register this device.</Body>
+        ) : (
+          devices.map((d) => (
+            <Card key={d.id} style={{marginTop:12, marginBottom:0, padding:14}}>
+              <Text style={{color:colors.text, fontWeight:'700'}}>
+                {d.deviceLabel || 'Android device'} · {d.platform || 'android'}
+              </Text>
+              <Body style={{marginTop:4}}>Status: {d.status || 'unknown'}</Body>
+              <Body>
+                Key:{' '}
+                {d.activePublicKey?.publicKey
+                  ? `${d.activePublicKey.publicKey.slice(0, 8)}…`
+                  : 'none (revoked)'}
+              </Body>
+              <Body>ID: …{d.id.slice(-6)}</Body>
+              {d.status === 'active' ? (
+                <Button
+                  title={busyId === d.id ? 'Revoking…' : 'Revoke device'}
+                  variant="danger"
+                  disabled={busyId === d.id}
+                  onPress={() => onRevoke(d)}
+                />
+              ) : null}
+            </Card>
+          ))
+        )}
+        <Button title="Reset local device identity" variant="ghost" onPress={onResetIdentity} />
       </Card>
       <Card>
         <Button title="Log out" variant="danger" onPress={logout} />

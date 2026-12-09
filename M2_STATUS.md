@@ -144,3 +144,81 @@ Unauth access:  401 {code: "UNAUTHORIZED"} (no bearer token)
 - `NEXORA/BLUEPRINT.md` — technical blueprint (M0–M9+ milestones, architecture, costs, risks)
 - `NEXORA/backend/` — Node/Express modular monolith control plane (M1 foundation + M2 identity/device)
 - `NEXORA/android/` — Capacitor/React/Kotlin scaffold (awaiting M3 native VPN implementation)
+---
+
+## Addendum (2026-12-09) — M2 wiring completed end-to-end in code
+
+The original checklist above covered the backend services. This addendum
+records the subsequent wiring that makes registration actually usable from
+the Android app, plus two bugs found and fixed during it:
+
+### Bugs fixed
+
+1. **Nonce endpoint issued unbound nonces.** `POST /api/v1/devices/nonce`
+   returned a random nonce that was never stored, while `registerDevice`
+   requires a stored, single-use, per-user nonce (`consumeNonce`). Device
+   registration could therefore never succeed. The endpoint now requires
+   authentication and calls `issueNonce(req.auth.userId)`.
+2. **Placeholder device id in the app.** Home connect invented a local
+   `dev_…` id that the server correctly rejects (`DEVICE_NOT_ACTIVE`).
+   Removed; connect now uses the PoP-registered device.
+
+### Frontend (React Native/TypeScript)
+
+- `frontend/src/features/devices/deviceRegistration.ts` — the only JS
+  module that touches private-key storage. Generates/loads the WireGuard
+  keypair (native module) and a separate Ed25519 PoP keypair (tweetnacl),
+  adopts an existing registration when the local device-id was cleared,
+  otherwise requests a nonce, signs
+  `nexora.device.register.v1:<userId>:<nonce>`, and registers **public keys
+  only**. `clearLocalDeviceIdentity()` supports Profile > Reset identity.
+- `frontend/src/features/devices/encoding.ts` — dependency-free base64/UTF-8
+  helpers (Hermes does not guarantee `Buffer`/`atob`).
+- `frontend/src/types/tweetnacl.d.ts` — minimal local typings.
+- `HomeScreen.tsx` — registers the device (PoP) before requesting tunnel
+  config; shows honest registration status; still never displays
+  "CONNECTED" before the native module reports it.
+- `ProfileScreen.tsx` — real device list (`GET /api/v1/devices`), revoke
+  (`POST /api/v1/devices/:id/revoke`), and local identity reset.
+
+### Backend hardening
+
+- `connections.service.js`: connect now requires `clientPublicKey` to match
+  the **active registered key** for that device (`DEVICE_KEY_MISMATCH`
+  otherwise) and updates `last_seen_at`.
+- `devices.service.js`: an active WireGuard public key can no longer be
+  registered to two accounts (`DEVICE_KEY_IN_USE`); PoP public key stored
+  when migration `0007_device_pop_public_key.sql` has been applied.
+- Migration `0007_device_pop_public_key.sql` adds
+  `device_public_keys.pop_public_key` (public material only). Run
+  `npm run migrate` in `backend/` when deploying.
+
+### Tests actually run
+
+- `npm --prefix backend test` — 4/4 pass (single-use per-user nonce;
+  Ed25519 PoP accepts valid and base64url signatures; rejects wrong user,
+  wrong nonce, tampered and foreign signatures).
+- Node integration check: frontend `encoding.ts` compiled and compared
+  byte-for-byte with Node `Buffer` (including Unicode); a tweetnacl
+  signature produced exactly as the app produces it verifies against the
+  backend `verifyPopSignature`.
+- Route check with a stubbed session store: unauthenticated
+  `POST /devices/nonce` → 401; authenticated → 200 and the issued nonce is
+  consumable exactly once by the same user.
+- `node --check` on backend entry/routes/services; TS syntax check on the
+  changed frontend files.
+
+### Not yet verified / limitations
+
+- No live MySQL or physical Android device was available in this
+  environment: full HTTP register→connect against a real DB and a real
+  gateway tunnel remain to be validated on a device + provisioned gateway
+  (next milestone M3). Frontend `npm install`/Gradle build runs in CI.
+- Private keys currently live in app-private AsyncStorage
+  (`allowBackup=false`). Android Keystore-backed wrapping is the planned
+  hardening step; no encryption is claimed until it is device-validated.
+- Nonces are held in server memory (single-process). Move to Redis when
+  the control plane runs multi-instance.
+- If a device key is registered to a *different* account, registration
+  returns `DEVICE_KEY_IN_USE`; use Profile > Reset local device identity
+  to generate a fresh identity on that device.

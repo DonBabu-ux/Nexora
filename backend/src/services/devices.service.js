@@ -51,7 +51,7 @@ export function consumeNonce(userId, nonce) {
   return exp >= Date.now();
 }
 
-function verifyPopSignature({ popPublicKeyB64, nonce, signatureB64, userId }) {
+export function verifyPopSignature({ popPublicKeyB64, nonce, signatureB64, userId }) {
   // Signature is over a stable context string to prevent cross-context replay.
   const message = Buffer.from(`nexora.device.register.v1:${userId}:${nonce}`, 'utf8');
   const pub = Buffer.from(popPublicKeyB64, 'base64');
@@ -82,13 +82,19 @@ export async function registerDevice({ userId, body }) {
   try {
     await conn.beginTransaction();
     // Enforce per-user/device binding and prevent duplicate active public key registration.
+    // A WireGuard public key is a device identity: it must not be actively
+    // registered to two accounts at once (gateway peer collision).
     const [dup] = await conn.query(
-      `SELECT d.id FROM vpn_devices d JOIN device_public_keys k ON k.device_id = d.id
-       WHERE d.user_id = ? AND k.public_key = ? AND k.active = 1 AND d.status = 'active' LIMIT 1`,
-      [userId, body.publicKey]
+      `SELECT d.id, d.user_id FROM vpn_devices d JOIN device_public_keys k ON k.device_id = d.id
+       WHERE k.public_key = ? AND k.active = 1 AND d.status = 'active' LIMIT 1`,
+      [body.publicKey]
     );
     if (dup.length) {
-      const err = new Error('Device/public key already registered'); err.status = 409; err.code = 'DEVICE_ALREADY_REGISTERED'; throw err;
+      const sameUser = dup[0].user_id === userId;
+      const err = new Error(sameUser
+        ? 'Device/public key already registered'
+        : 'WireGuard public key already registered to another account');
+      err.status = 409; err.code = sameUser ? 'DEVICE_ALREADY_REGISTERED' : 'DEVICE_KEY_IN_USE'; throw err;
     }
 
     const deviceId = newId();
@@ -97,10 +103,22 @@ export async function registerDevice({ userId, body }) {
       'INSERT INTO vpn_devices (id, user_id, device_label, platform, status) VALUES (?, ?, ?, ?, \'active\')',
       [deviceId, userId, body.deviceLabel || null, body.platform || 'android']
     );
-    await conn.query(
-      'INSERT INTO device_public_keys (id, device_id, public_key, key_version, active) VALUES (?, ?, ?, ?, 1)',
-      [keyId, deviceId, body.publicKey, body.keyVersion || 1]
-    );
+    // Store the PoP public key for audit/future challenges (migration 0007).
+    // Fall back to the pre-0007 shape if the column is not migrated yet, so a
+    // partially deployed DB does not break registration.
+    try {
+      await conn.query(
+        'INSERT INTO device_public_keys (id, device_id, public_key, pop_public_key, key_version, active) VALUES (?, ?, ?, ?, ?, 1)',
+        [keyId, deviceId, body.publicKey, body.popPublicKey, body.keyVersion || 1]
+      );
+    } catch (e) {
+      if (e && e.code === 'ER_BAD_FIELD_ERROR') {
+        await conn.query(
+          'INSERT INTO device_public_keys (id, device_id, public_key, key_version, active) VALUES (?, ?, ?, ?, 1)',
+          [keyId, deviceId, body.publicKey, body.keyVersion || 1]
+        );
+      } else { throw e; }
+    }
     await conn.commit();
     return {
       device: { id: deviceId, userId, deviceLabel: body.deviceLabel || null, platform: body.platform || 'android', status: 'active' },
@@ -108,7 +126,7 @@ export async function registerDevice({ userId, body }) {
     };
   } catch (e) {
     await conn.rollback();
-    if ((e && ((e.code === 'ER_DUP_ENTRY' || e.code === '23505') || e.code === '23505'))) {
+    if (e && e.code === 'ER_DUP_ENTRY') {
       const err = new Error('Device/public key already registered'); err.status = 409; err.code = 'DEVICE_ALREADY_REGISTERED'; throw err;
     }
     throw e;

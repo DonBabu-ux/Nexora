@@ -2,18 +2,19 @@ import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { asyncHandler } from '../middleware/errors.js';
 import { parseBody } from '../utils/validate.js';
-import { registerDeviceSchema, registerNonceSchema, registerDevice, listDevices, revokeDevice, createNonce } from '../services/devices.service.js';
+import { registerDeviceSchema, registerDevice, listDevices, revokeDevice, issueNonce } from '../services/devices.service.js';
 import { requireAuth } from '../middleware/auth.js';
 
 const router = Router();
 const deviceLimiter = rateLimit({ windowMs: 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false });
 
-// 1) Request a nonce + device-registration status page (GET for convenience, POST for nonce)
-router.post('/nonce', asyncHandler(async (req, res) => {
-  // allow unauth nonce issuance (must bind later); also allow authenticated user
-  const { userId } = req.auth || { userId: null };
-  const nonce = createNonce();
-  res.json({ nonce, expiresIn: Number(process.env.NONCE_TTL_SECONDS || 300) });
+// 1) Issue a single-use registration nonce bound to the authenticated user.
+// Registration is an authenticated, device-binding operation: the nonce is
+// stored server-side keyed by userId (issueNonce) and consumed exactly once
+// by registerDevice. An unbound/unauthenticated nonce could never be consumed.
+router.post('/nonce', deviceLimiter, requireAuth, asyncHandler(async (req, res) => {
+  const { nonce, expiresInSeconds } = issueNonce(req.auth.userId);
+  res.json({ nonce, expiresIn: expiresInSeconds, expiresInSeconds });
 }));
 
 // 2) Register a device (binds to authenticated user with PoP proof)
