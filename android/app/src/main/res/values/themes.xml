@@ -1,15 +1,13 @@
-<resources>
-    <style name="Theme.Nexora.NoActionBar">
-        <item name="windowNoTitle">true</item>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <style name="Theme.Nexora" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">#2DD4BF</item>
+        <item name="colorSecondary">#7DD3A8</item>
+        <item name="android:statusBarColor">#0A1014</item>
+        <item name="android:navigationBarColor">#0A1014</item>
+    </style>
+
+    <style name="Theme.Nexora.NoActionBar" parent="Theme.Nexora">
         <item name="windowActionBar">false</item>
-        <item name="android:windowBackground">@color/white</item>
+        <item name="windowNoTitle">true</item>
     </style>
-
-    <style name="Theme.Nexora" parent="Theme.Material.Light.NoActionBar">
-        <item name="colorPrimary">#FF6B6B</item>      /* pink accent */
-        <item name="colorOnPrimary">#FFFFFF</item>
-        <item name="colorSecondary">#18BC9C</item>  /* electric-blue accent */
-        <item name="colorOnSecondary">#000000</item>
-    </style>
-</THEMES>
-
+</resources>

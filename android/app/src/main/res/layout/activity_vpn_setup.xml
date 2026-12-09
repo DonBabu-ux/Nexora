@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:gravity="center"
+    android:padding="28dp"
+    android:background="#0A1014">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="NEXORA"
+        android:textSize="28sp"
+        android:textStyle="bold"
+        android:textColor="#2DD4BF"
+        android:letterSpacing="0.12" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:text="Secure tunnel setup"
+        android:textSize="16sp"
+        android:textColor="#ECF3F5" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:gravity="center"
+        android:text="NEXORA uses Android's VPN permission to create a secure WireGuard tunnel. You'll be asked to confirm."
+        android:textSize="14sp"
+        android:textColor="#93A7B3" />
+</LinearLayout>

@@ -2,6 +2,7 @@ package com.nexora.vpn.helper
 
 import android.content.Context
 import android.net.VpnService
+import com.nexora.vpn.service.NexoraVpnService
 import com.getcapacitor.JSCallback
 import com.getcapacitor.Constants
 import org.json.JSONObject
@@ -16,6 +17,12 @@ import org.json.JSONObject
  * is already started/connected where needed.
  */
 class NexoraVpnServiceHelper(private val context: Context) {
+
+    fun isVpnReady(): Boolean {
+        // VpnService.prepare returns null when the user has already consented.
+        return android.net.VpnService.prepare(context) == null
+    }
+
 
     private var vpnService: NexoraVpnService? = null
     private var isBound = false

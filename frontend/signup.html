@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Create account — NEXORA</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/styles.css" />
+</head>
+<body>
+  <div class="bg-orbit"></div>
+  <header class="site-header">
+    <a class="brand" href="/"><span class="brand-mark">N</span><span class="brand-name">NEXORA</span></a>
+    <div class="nav-actions"><a class="btn btn-ghost" href="/login.html">Log in</a></div>
+  </header>
+  <main class="auth-wrap">
+    <div class="card">
+      <p class="eyebrow">GET STARTED</p>
+      <h1>Create your NEXORA account</h1>
+      <p class="muted">Start with Essential. Upgrade anytime from your dashboard.</p>
+      <div id="msg" class="msg msg-error" style="display:none"></div>
+      <form id="signupForm">
+        <div class="field">
+          <label for="email">Email</label>
+          <input id="email" name="email" type="email" autocomplete="email" required />
+        </div>
+        <div class="field">
+          <label for="password">Password (min 10 characters)</label>
+          <input id="password" name="password" type="password" autocomplete="new-password" minlength="10" required />
+        </div>
+        <button class="btn btn-primary btn-block" type="submit" id="submitBtn">Create account</button>
+      </form>
+      <p class="form-meta" style="margin-top:14px">By creating an account you agree to the <a href="/api/v1/legal/terms-of-service" target="_blank">Terms</a> and <a href="/api/v1/legal/privacy-policy" target="_blank">Privacy Policy</a>.</p>
+      <div class="form-row">
+        <span class="form-meta">Already have an account? <a href="/login.html">Log in</a></span>
+      </div>
+    </div>
+  </main>
+  <script src="/assets/app.js"></script>
+  <script>
+    const { API, Auth, qs, showMsg } = window.NEXORA;
+    if (Auth.access) { location.href = '/dashboard.html'; }
+    qs('#signupForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = qs('#submitBtn'); btn.disabled = true; btn.textContent = 'Creating account...';
+      try {
+        const email = qs('#email').value.trim();
+        const password = qs('#password').value;
+        await API.post('/api/v1/auth/register', { email, password });
+        // Auto-login after register
+        const login = await API.post('/api/v1/auth/login', { email, password });
+        Auth.setSession(login);
+        const plan = new URLSearchParams(location.search).get('plan');
+        location.href = plan ? '/dashboard.html?upgrade=' + encodeURIComponent(plan) : '/dashboard.html';
+      } catch (err) {
+        showMsg(qs('#msg'), err.message || 'Sign up failed');
+      } finally { btn.disabled = false; btn.textContent = 'Create account'; }
+    });
+  </script>
+</body>
+</html>

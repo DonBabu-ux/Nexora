@@ -2,75 +2,53 @@ name: Build NEXORA Android APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, master ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, master ]
+  workflow_dispatch:
 
 jobs:
   build-apk:
     name: Build Android APK
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
 
     steps:
-      # ============================================================
-      # 1. Checkout repository
-      # ============================================================
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # ============================================================
-      # 2. Set up Node.js (for backend and Capacitor)
-      # ============================================================
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
         with:
-          node-version: '20'
+          distribution: 'temurin'
+          java-version: '17'
 
-      # ============================================================
-      # 3. Install dependencies
-      # ============================================================
-      - name: Install root dependencies
-        working-directory: .
-        run: npm ci
-
-      # ============================================================
-      # 4. Set up Android SDK
-      # ============================================================
       - name: Set up Android SDK
-        uses: actions/setup-android@v3
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v3
         with:
-          api-level: 33
-          enable-preview-apis: false
-          cache: 'gradle'
+          gradle-version: 8.7
 
-      # ============================================================
-      # 5. Accept Android licenses
-      # ============================================================
-      - name: Accept licenses
-        run: yes | $ANDROID_SDK_ROOT/tools/bin/sdkmanager --licenses
-
-      # ============================================================
-      # 6. Install Android dependencies
-      # ============================================================
-      - name: Install Android dependencies
-        working-directory: ./android
+      - name: Make gradlew executable (if present)
+        working-directory: android
         run: |
-          chmod +755 ./gradlew
-          ./gradlew androidDependencies
+          if [ -f ./gradlew ]; then chmod +x ./gradlew; fi
+          echo "Gradle setup complete"
 
-      # ============================================================
-      # 7. Build the Android APK (debug mode)
-      # ============================================================
-      - name: Build APK
-        working-directory: ./android
-        run: ./gradlew assembleDebug
+      - name: Build debug APK
+        working-directory: android
+        run: |
+          if [ -f ./gradlew ]; then
+            ./gradlew assembleDebug --stacktrace
+          else
+            gradle assembleDebug --stacktrace
+          fi
 
-      # ============================================================
-      # 8. Upload APK as artifact
-      # ============================================================
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NEXORA-APK
-          path: ./android/app/build/outputs/apk/debug/app-debug.apk
+          name: NEXORA-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error

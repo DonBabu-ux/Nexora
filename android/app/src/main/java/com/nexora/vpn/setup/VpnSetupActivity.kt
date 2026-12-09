@@ -61,14 +61,15 @@ class VpnSetupActivity : Activity() {
     // Called when the activity is created; this is the main entry point.
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // No UI layout needed — we just prompt the system VPN confirm dialog.
-        // The Capacitor plugin typically calls launchVpnSetup() after the backend
-        // has registered the WireGuard config with the control plane.
-        // For now, just finish with a message; the real flow is plugin-driven.
-        Log.d("VpnSetup", "VpnSetupActivity created (plugin-driven flow expected)")
-        // Example: if we had a pre-configured config from intent extras:
-        // val config = intent.getStringExtra("wg_config")
-        // if (config != null) { /* proceed */ }
-        finish()
+        setContentView(com.nexora.app.R.layout.activity_vpn_setup)
+        // Real VPN permission flow: ask system to prepare VPN. If already prepared, RESULT_OK path is used.
+        val prepareIntent = VpnService.prepare(this)
+        if (prepareIntent != null) {
+            vpnResultLauncher.launch(prepareIntent)
+        } else {
+            // Already prepared / no user confirmation needed.
+            Toast.makeText(this, "VPN permission already granted", Toast.LENGTH_SHORT).show()
+            finish()
+        }
     }
 }

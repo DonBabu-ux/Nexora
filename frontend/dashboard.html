@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Dashboard — NEXORA</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/styles.css" />
+</head>
+<body>
+  <div class="bg-orbit"></div>
+  <header class="site-header">
+    <a class="brand" href="/"><span class="brand-mark">N</span><span class="brand-name">NEXORA</span></a>
+    <div class="nav-actions">
+      <span id="hdrEmail" class="nav-muted" style="font-size:.9rem"></span>
+      <button class="btn btn-ghost" id="logoutBtn">Log out</button>
+    </div>
+  </header>
+  <main class="page-wrap">
+    <div id="msg" class="msg msg-error" style="display:none"></div>
+    <div id="okmsg" class="msg msg-ok" style="display:none"></div>
+    <div class="dash-grid">
+      <aside class="dash-side">
+        <div class="dash-user">
+          <div class="dash-email" id="sideEmail">—</div>
+          <div class="dash-role" id="sideRole">Account</div>
+        </div>
+        <nav class="dash-nav">
+          <button class="active" data-tab="overview">Overview</button>
+          <button data-tab="billing">Billing & plans</button>
+          <button data-tab="devices">Devices</button>
+          <button data-tab="legal">Legal</button>
+        </nav>
+      </aside>
+      <section class="dash-main">
+        <div class="stat-grid">
+          <div class="stat"><div class="stat-k">Current plan</div><div class="stat-v" id="statPlan">—</div></div>
+          <div class="stat"><div class="stat-k">Billing status</div><div class="stat-v" id="statBilling">—</div></div>
+          <div class="stat"><div class="stat-k">Registered devices</div><div class="stat-v" id="statDevices">—</div></div>
+        </div>
+
+        <div class="card" id="tab-overview">
+          <h2>Account overview</h2>
+          <p class="muted">Manage your NEXORA subscription and devices. The VPN tunnel itself runs in the Android app.</p>
+          <div id="overviewBody" class="empty">Loading...</div>
+        </div>
+
+        <div class="card" id="tab-billing" style="display:none">
+          <h2>Billing & plans</h2>
+          <p class="muted">Upgrade securely via Paystack. A subscription activates only after verified server-side confirmation (never on a client-only claim).</p>
+          <div class="field" style="max-width:420px">
+            <label for="planSelect">Select a plan</label>
+            <select id="planSelect"></select>
+          </div>
+          <button class="btn btn-primary" id="payBtn">Proceed to secure checkout</button>
+          <p class="form-meta" style="margin-top:12px">Payments are processed by Paystack. Currency: <span id="currencyLabel">KES</span>.</p>
+          <hr style="border:0;border-top:1px solid #22343f;margin:24px 0">
+          <h3 style="margin:0 0 10px;font-family:'Space Grotesk',sans-serif">Payment history</h3>
+          <div class="table-wrap"><table><thead><tr><th>Date</th><th>Reference</th><th>Amount</th><th>Status</th></tr></thead><tbody id="paymentsBody"><tr><td colspan="4" class="empty">Loading...</td></tr></tbody></table></div>
+        </div>
+
+        <div class="card" id="tab-devices" style="display:none">
+          <h2>Your devices</h2>
+          <p class="muted">Devices registered for NEXORA. Revoke a device to invalidate its sessions.</p>
+          <div class="table-wrap"><table><thead><tr><th>Label</th><th>Platform</th><th>Status</th><th>Last seen</th></tr></thead><tbody id="devicesBody"><tr><td colspan="4" class="empty">Loading...</td></tr></tbody></table></div>
+        </div>
+
+        <div class="card" id="tab-legal" style="display:none">
+          <h2>Legal & transparency</h2>
+          <p class="muted">NEXORA makes honest security claims. No browsing-history collection. No fake "100% anonymous" promises.</p>
+          <ul class="price-list">
+            <li><a href="/api/v1/legal/privacy-policy" target="_blank" style="color:var(--accent)">Privacy Policy</a></li>
+            <li><a href="/api/v1/legal/terms-of-service" target="_blank" style="color:var(--accent)">Terms of Service</a></li>
+            <li><a href="/api/v1/legal/refund-policy" target="_blank" style="color:var(--accent)">Refund Policy</a></li>
+          </ul>
+        </div>
+      </section>
+    </div>
+  </main>
+  <script src="/assets/app.js"></script>
+  <script>
+    const { API, Auth, qs, qsa, esc, fmtDate, fmtMoney, showMsg, hideMsg, loadPlansInto } = window.NEXORA;
+    if (!Auth.requireAuth()) throw new Error('auth required');
+
+    const msg = qs('#msg'), okmsg = qs('#okmsg');
+    qs('#logoutBtn').addEventListener('click', () => Auth.logout());
+
+    // Tabs
+    qsa('.dash-nav button').forEach(btn => btn.addEventListener('click', () => {
+      qsa('.dash-nav button').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const tab = btn.dataset.tab;
+      ['overview','billing','devices','legal'].forEach(t => {
+        qs('#tab-' + t).style.display = (t === tab ? 'block' : 'none');
+      });
+    }));
+
+    function pill(status) {
+      const s = String(status||'').toLowerCase();
+      const cls = (s==='active' || s==='success') ? 'pill-ok' : (s==='pending' || s==='initialized' || s==='past_due') ? 'pill-warn' : (s==='failed' || s==='canceled' || s==='revoked' || s==='suspended') ? 'pill-bad' : '';
+      return `<span class="pill ${cls}">${esc(status||'—')}</span>`;
+    }
+
+    async function loadOverview() {
+      try {
+        const me = await API.get('/api/v1/subscriptions/me', { auth: true });
+        const user = me.user || {};
+        qs('#hdrEmail').textContent = user.email || '';
+        qs('#sideEmail').textContent = user.email || '';
+        qs('#sideRole').textContent = (user.role || 'user') + ' account';
+        qs('#statPlan').textContent = (me.plan?.name || user.planTier || '—');
+        qs('#statBilling').innerHTML = pill(user.billingStatus || 'none');
+        const devs = await API.get('/api/v1/devices', { auth: true }).catch(() => ({ devices: [] }));
+        const devices = devs.devices || [];
+        qs('#statDevices').textContent = devices.length;
+        qs('#overviewBody').innerHTML = `
+          <div style="display:grid;gap:10px;max-width:640px">
+            <div><span class="muted">Email:</span> <strong>${esc(user.email)}</strong></div>
+            <div><span class="muted">Plan:</span> <strong>${esc(me.plan?.name || user.planTier || 'Essential')}</strong> ${me.plan ? `<span class="muted">(${esc(fmtMoney(me.plan.priceMinor, me.plan.currency))}/mo, up to ${esc(me.plan.deviceLimit)} device(s))</span>` : ''}</div>
+            <div><span class="muted">Billing status:</span> ${pill(user.billingStatus || 'none')}</div>
+            <div><span class="muted">Plan expires:</span> ${esc(fmtDate(user.planExpiresAt))}</div>
+            <div><span class="muted">Subscription:</span> ${me.subscription ? `${pill(me.subscription.status)} <span class="muted">(${esc(me.subscription.planCode)})</span>` : '<span class="muted">No paid subscription</span>'}</div>
+          </div>`;
+      } catch (e) {
+        if (e.status === 401) { Auth.clear(); location.href = '/login.html'; return; }
+        showMsg(msg, 'Failed to load account: ' + e.message);
+      }
+    }
+
+    async function loadPayments() {
+      try {
+        const res = await API.get('/api/v1/payments/history', { auth: true });
+        const items = res.items || [];
+        qs('#paymentsBody').innerHTML = items.length ? items.map(p => `
+          <tr><td>${esc(fmtDate(p.createdAt))}</td><td class="mono">${esc(p.reference)}</td><td>${esc(fmtMoney(p.amount, p.currency))}</td><td>${pill(p.status)}</td></tr>
+        `).join('') : '<tr><td colspan="4" class="empty">No payments yet.</td></tr>';
+      } catch (e) {
+        qs('#paymentsBody').innerHTML = `<tr><td colspan="4" class="empty">Could not load payments.</td></tr>`;
+      }
+    }
+
+    async function loadDevices() {
+      try {
+        const res = await API.get('/api/v1/devices', { auth: true });
+        const items = res.devices || [];
+        qs('#devicesBody').innerHTML = items.length ? items.map(d => `
+          <tr><td>${esc(d.deviceLabel || 'Device')}</td><td>${esc(d.platform || 'android')}</td><td>${pill(d.status)}</td><td>${esc(fmtDate(d.lastSeenAt))}</td></tr>
+        `).join('') : '<tr><td colspan="4" class="empty">No devices registered yet. Register from the Android app.</td></tr>';
+      } catch (e) {
+        qs('#devicesBody').innerHTML = `<tr><td colspan="4" class="empty">Could not load devices.</td></tr>`;
+      }
+    }
+
+    qs('#payBtn').addEventListener('click', async () => {
+      hideMsg(msg); hideMsg(okmsg);
+      const planCode = qs('#planSelect').value;
+      if (!planCode) return;
+      if (planCode === 'ESSENTIAL') { showMsg(okmsg, 'Essential is free and already available on your account.', true); return; }
+      const btn = qs('#payBtn'); btn.disabled = true; btn.textContent = 'Redirecting to Paystack...';
+      try {
+        const res = await API.post('/api/v1/payments/initialize', { planCode, callbackUrl: location.origin + '/payment/callback.html' }, { auth: true });
+        if (res.authorizationUrl) {
+          location.href = res.authorizationUrl;
+        } else {
+          throw new Error('No checkout URL returned. Check Paystack configuration.');
+        }
+      } catch (e) {
+        showMsg(msg, e.message || 'Could not start checkout');
+        btn.disabled = false; btn.textContent = 'Proceed to secure checkout';
+      }
+    });
+
+    (async function init() {
+      await loadPlansInto(qs('#planSelect'));
+      // preselect requested plan
+      const up = new URLSearchParams(location.search).get('upgrade');
+      if (up) { qs('#planSelect').value = up; qsa('.dash-nav button').find(b=>b.dataset.tab==='billing').click(); }
+      await loadOverview();
+      await loadPayments();
+      await loadDevices();
+    })();
+  </script>
+</body>
+</html>

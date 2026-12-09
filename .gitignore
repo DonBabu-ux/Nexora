@@ -6,5 +6,17 @@ dist/
 build/
 *.log
 .DS_Store
-android/android/capacitor-cordova-android-plugins/
-android/android/local.properties
+
+# Android
+android/.gradle/
+android/local.properties
+android/**/build/
+android/app/build/
+*.iml
+.idea/
+
+# Backend
+backend/node_modules/
+
+# Misc
+/tmp/
