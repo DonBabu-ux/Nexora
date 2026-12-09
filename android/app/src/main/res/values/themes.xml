@@ -1,0 +1,15 @@
+<resources>
+    <style name="Theme.Nexora.NoActionBar">
+        <item name="windowNoTitle">true</item>
+        <item name="windowActionBar">false</item>
+        <item name="android:windowBackground">@color/white</item>
+    </style>
+
+    <style name="Theme.Nexora" parent="Theme.Material.Light.NoActionBar">
+        <item name="colorPrimary">#FF6B6B</item>      /* pink accent */
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">#18BC9C</item>  /* electric-blue accent */
+        <item name="colorOnSecondary">#000000</item>
+    </style>
+</THEMES>
+

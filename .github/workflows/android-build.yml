@@ -1,0 +1,76 @@
+name: Build NEXORA Android APK
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-apk:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      # ============================================================
+      # 1. Checkout repository
+      # ============================================================
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # ============================================================
+      # 2. Set up Node.js (for backend and Capacitor)
+      # ============================================================
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      # ============================================================
+      # 3. Install dependencies
+      # ============================================================
+      - name: Install root dependencies
+        working-directory: .
+        run: npm ci
+
+      # ============================================================
+      # 4. Set up Android SDK
+      # ============================================================
+      - name: Set up Android SDK
+        uses: actions/setup-android@v3
+        with:
+          api-level: 33
+          enable-preview-apis: false
+          cache: 'gradle'
+
+      # ============================================================
+      # 5. Accept Android licenses
+      # ============================================================
+      - name: Accept licenses
+        run: yes | $ANDROID_SDK_ROOT/tools/bin/sdkmanager --licenses
+
+      # ============================================================
+      # 6. Install Android dependencies
+      # ============================================================
+      - name: Install Android dependencies
+        working-directory: ./android
+        run: |
+          chmod +755 ./gradlew
+          ./gradlew androidDependencies
+
+      # ============================================================
+      # 7. Build the Android APK (debug mode)
+      # ============================================================
+      - name: Build APK
+        working-directory: ./android
+        run: ./gradlew assembleDebug
+
+      # ============================================================
+      # 8. Upload APK as artifact
+      # ============================================================
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEXORA-APK
+          path: ./android/app/build/outputs/apk/debug/app-debug.apk
