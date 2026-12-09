@@ -1,4 +1,4 @@
-import { getPool } from '../db/pool.js';
+import { getPool } from '../config/db.js';
 import { newId } from './ids.js';
 
 export async function auditLog({ actorUserId = null, actorRole = null, action, targetType = null, targetId = null, details = null, ip = null }) {

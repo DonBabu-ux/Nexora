@@ -1,26 +1,8 @@
-# NEXORA control-plane deployment (API + MySQL + Redis)
-# IMPORTANT: This runs the control plane ONLY. It does NOT carry VPN tunnel traffic.
-# VPN traffic is handled by WireGuard gateways on separate VPS hosts.
+# NEXORA control-plane deployment (API + optional Redis)
+# IMPORTANT: Control plane ONLY. It must NOT carry VPN tunnel traffic.
+# Database: use Supabase Postgres via DATABASE_URL (recommended).
 
 services:
-  db:
-    image: mysql:8.4
-    restart: unless-stopped
-    environment:
-      MYSQL_DATABASE: ${DB_NAME:-nexora}
-      MYSQL_USER: ${DB_USER:-nexora}
-      MYSQL_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
-      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?set DB_ROOT_PASSWORD}
-    volumes:
-      - nexora_mysql:/var/lib/mysql
-    ports:
-      - "127.0.0.1:3306:3306"
-    healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p${DB_ROOT_PASSWORD}"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-
   redis:
     image: redis:7-alpine
     restart: unless-stopped
@@ -41,17 +23,11 @@ services:
       NODE_ENV: production
       HOST: 0.0.0.0
       PORT: 3000
-      DB_HOST: db
-      DB_PORT: 3306
       REDIS_URL: redis://redis:6379
     depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_started
+      - redis
     ports:
       - "127.0.0.1:3000:3000"
 
 volumes:
-  nexora_mysql:
   nexora_redis:

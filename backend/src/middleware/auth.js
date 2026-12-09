@@ -1,5 +1,5 @@
 import { verifyAccessToken } from '../utils/tokens.js';
-import { getPool } from '../db/pool.js';
+import { getPool } from '../config/db.js';
 
 export async function requireAuth(req, res, next) {
   try {

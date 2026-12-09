@@ -13,12 +13,7 @@ assertSafeConfig();
 
 const app = express();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const frontendCandidates = [
-  path.resolve(__dirname, '../../frontend'), // repo layout
-  path.resolve(__dirname, '../frontend'),    // docker layout
-  path.resolve(process.cwd(), 'frontend'),
-];
-const frontendDir = frontendCandidates.find((p) => fs.existsSync(path.join(p, 'index.html'))) || frontendCandidates[0];
+// Frontend is the React Native mobile app (mobile/). No web HTML served by API.
 
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
@@ -64,16 +59,7 @@ app.use(rateLimit({
   legacyHeaders: false,
 }));
 
-// Serve frontend (static) - same origin as API
-app.use(express.static(frontendDir, { extensions: ['html'] }));
-
 app.use(routes);
-
-// Frontend SPA-ish fallback (non-API routes only)
-app.get(/^\/(?!api\/).*/, (req, res, next) => {
-  if (req.method !== 'GET') return next();
-  res.sendFile(path.join(frontendDir, 'index.html'));
-});
 
 app.use(notFound);
 app.use(errorHandler);

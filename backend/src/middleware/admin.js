@@ -1,4 +1,4 @@
-import { getPool } from '../db/pool.js';
+import { getPool } from '../config/db.js';
 
 const LEVEL = { user: 0, support: 1, operator: 2, admin: 3 };
 

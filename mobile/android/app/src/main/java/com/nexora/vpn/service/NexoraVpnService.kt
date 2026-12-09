@@ -9,6 +9,11 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import com.nexora.app.R
+import com.wireguard.android.backend.GoBackend
+import com.wireguard.android.backend.Tunnel
+import com.wireguard.config.Config
+import java.io.BufferedReader
+import java.io.StringReader
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -27,6 +32,16 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 open class NexoraVpnService : VpnService() {
 
+    companion object {
+        const val ACTION_CONNECT = "com.nexora.vpn.CONNECT"
+        const val ACTION_DISCONNECT = "com.nexora.vpn.DISCONNECT"
+        const val EXTRA_CONFIG = "wg_config"
+        @Volatile private var stateName: String = "DISCONNECTED"
+        @Volatile private var running: Boolean = false
+        fun currentStateName(): String = stateName
+        fun isRunning(): Boolean = running
+    }
+
     sealed class State {
         object Disconnected : State()
         object Connecting : State()
@@ -42,6 +57,8 @@ open class NexoraVpnService : VpnService() {
     private var vpnInterface: ParcelFileDescriptor? = null
     private val isRunning = AtomicBoolean(false)
     private val reconnectAttempts = AtomicInteger(0)
+    private var backend: GoBackend? = null
+    private var tunnel: Tunnel? = null
 
     private var wgPrivateKey: String? = null
     private var wgListenPort: Int = 51820
@@ -58,6 +75,8 @@ open class NexoraVpnService : VpnService() {
     private fun notifyStateChange(newState: State) {
         val old = currentState
         currentState = newState
+        stateName = when(newState){ is State.Error -> "ERROR"; else -> newState::class.simpleName ?: "UNKNOWN" }
+        running = newState is State.Connected
         stateListeners.forEach { runCatching { it(old, newState) } }
         Log.d("NexoraVpn", "State: $old -> $newState")
     }
@@ -92,40 +111,29 @@ open class NexoraVpnService : VpnService() {
         isRunning.set(true)
         reconnectAttempts.set(0)
 
-        try {
-            val builder = Builder()
-                .setSession("NEXORA")
-                .addAddress("10.66.0.2", 24)
-                .addDnsServer("10.66.0.1")
-                .setMtu(1280)
-                .addRoute("0.0.0.0", 0)
-
-            // IPv6 route when supported by the system/network stack.
-            runCatching { builder.addRoute("::", 0) }
-
-            // Block local-network bypass where appropriate (Fortress policy handled by caller/config).
-            // builder.setBlocking(true) // requires Android 10+ and careful UX.
-
-            val iface = builder.establish()
-            if (iface != null) {
-                vpnInterface?.close()
-                vpnInterface = iface
+        Thread {
+            try {
+                val config = Config.parse(BufferedReader(StringReader(configWg)))
+                if (backend == null) backend = GoBackend(applicationContext)
+                val t = object : Tunnel {
+                    override fun getName(): String = "nexora0"
+                    override fun onStateChange(newState: Tunnel.State) {
+                        Log.i("NexoraVpn", "Tunnel state: $newState")
+                    }
+                }
+                tunnel = t
+                backend!!.setState(t, Tunnel.State.UP, config)
                 connectTimeMs = System.currentTimeMillis()
                 notifyStateChange(State.Connected)
                 startForegroundServiceNotification()
-                Log.i("NexoraVpn", "VPN interface established")
                 callback(true, null)
-            } else {
+            } catch (e: Exception) {
+                Log.e("NexoraVpn", "connectVpn error", e)
                 isRunning.set(false)
-                notifyStateChange(State.Error("VPN permission not granted or tunnel failed"))
-                callback(false, "VPN permission not granted or tunnel failed")
+                notifyStateChange(State.Error(e.message ?: "Tunnel error"))
+                callback(false, e.message ?: "Tunnel error")
             }
-        } catch (e: Exception) {
-            isRunning.set(false)
-            notifyStateChange(State.Error(e.message ?: "Tunnel error"))
-            Log.e("NexoraVpn", "connectVpn error", e)
-            callback(false, e.message ?: "Tunnel error")
-        }
+        }.start()
     }
 
     open fun disconnectVpn() {
@@ -186,7 +194,16 @@ open class NexoraVpnService : VpnService() {
         stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_CONNECT -> {
+                val cfg = intent.getStringExtra(EXTRA_CONFIG) ?: ""
+                connectVpn(cfg) { ok, err -> Log.i("NexoraVpn", "connect result ok=$ok err=$err") }
+            }
+            ACTION_DISCONNECT -> disconnectVpn()
+        }
+        return START_STICKY
+    }
 
     override fun onDestroy() {
         disconnectVpn()

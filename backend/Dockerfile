@@ -2,17 +2,13 @@ FROM node:20-alpine AS base
 WORKDIR /app
 ENV NODE_ENV=production
 
-# Dependencies (backend)
 COPY backend/package*.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+RUN if [ -f package-lock.json ]; then npm ci --omit=dev; else npm install --omit=dev; fi && npm cache clean --force
 
-# Backend app
 COPY backend/src ./src
 COPY backend/migrations ./migrations
-# Frontend static assets (served by backend)
-COPY frontend ./frontend
+COPY backend/migrations_pg ./migrations_pg
 
-# Non-root
 RUN addgroup -S nexora && adduser -S nexora -G nexora && chown -R nexora:nexora /app
 USER nexora
 
