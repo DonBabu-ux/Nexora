@@ -4,20 +4,18 @@ import { fileURLToPath } from 'url';
 import { getPool, closePool } from '../config/db.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const migrationsDir = path.resolve(__dirname, '../../migrations_pg');
-const legacyDir = path.resolve(__dirname, '../../migrations');
+const migrationsDir = path.resolve(__dirname, '../../migrations');
 
 async function run() {
   const pool = getPool();
   await pool.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
-    id SERIAL PRIMARY KEY,
+    id INT AUTO_INCREMENT PRIMARY KEY,
     name VARCHAR(255) NOT NULL UNIQUE,
-    applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-  )`);
+    applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
 
-  const dir = fs.existsSync(migrationsDir) ? migrationsDir : legacyDir;
-  const files = fs.existsSync(dir)
-    ? fs.readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()
+  const files = fs.existsSync(migrationsDir)
+    ? fs.readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort()
     : [];
 
   for (const file of files) {
@@ -26,7 +24,7 @@ async function run() {
       console.log(`[migrate] skip ${file}`);
       continue;
     }
-    const sql = fs.readFileSync(path.join(dir, file), 'utf8');
+    const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
     console.log(`[migrate] apply ${file}`);
     const conn = await pool.getConnection();
     try {
@@ -39,9 +37,8 @@ async function run() {
       for (const stmt of statements) {
         try { await conn.query(stmt); }
         catch (e) {
-          // tolerate "already exists" for idempotent reruns on PG
           const msg = String(e.message || '');
-          if (e.code === '42P07' || e.code === '42701' || e.code === '42710' || e.code === '42P16' || msg.includes('already exists')) {
+          if (e.code === 'ER_TABLE_EXISTS_ERROR' || e.code === 'ER_DUP_FIELDNAME' || e.code === 'ER_DUP_KEYNAME' || msg.includes('already exists') || msg.includes('Duplicate')) {
             console.log('[migrate] notice:', msg.split('\n')[0]);
           } else { throw e; }
         }

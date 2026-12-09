@@ -7,7 +7,6 @@ RUN if [ -f package-lock.json ]; then npm ci --omit=dev; else npm install --omit
 
 COPY backend/src ./src
 COPY backend/migrations ./migrations
-COPY backend/migrations_pg ./migrations_pg
 
 RUN addgroup -S nexora && adduser -S nexora -G nexora && chown -R nexora:nexora /app
 USER nexora

@@ -159,8 +159,8 @@ export async function revokeDevice({ userId, deviceId }) {
     // Gateway authorization removal: mark an outbox/audit event (actual gateway peer removal happens via gateway-agent in M3+).
     await conn.query(
       `INSERT INTO security_audit_logs (id, actor_type, actor_id, action, target_type, target_id, meta_json)
-       VALUES (?, 'user', ?, 'DEVICE_REVOKED', 'device', ?, '{"gatewayPeerRemovalRequired": true}'::jsonb)`,
-      [newId(), userId, deviceId]
+       VALUES (?, 'user', ?, 'DEVICE_REVOKED', 'device', ?, ?)`,
+      [newId(), userId, deviceId, JSON.stringify({ gatewayPeerRemovalRequired: true })]
     );
     await conn.commit();
     return { deviceId, status: 'revoked', gatewayPeerRemovalRequired: true };

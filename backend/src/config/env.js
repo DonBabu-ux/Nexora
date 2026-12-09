@@ -10,13 +10,11 @@ export const env = {
   port: num(process.env.PORT, 3000),
   host: process.env.HOST || '127.0.0.1',
   db: {
-    url: process.env.DATABASE_URL || process.env.SUPABASE_DB_URL || '',
     host: process.env.DB_HOST || '127.0.0.1',
-    port: num(process.env.DB_PORT, 5432),
-    user: process.env.DB_USER || 'postgres',
+    port: num(process.env.DB_PORT, 3306),
+    user: process.env.DB_USER || 'nexora',
     password: process.env.DB_PASSWORD || '',
-    database: process.env.DB_NAME || 'postgres',
-    ssl: process.env.DB_SSL === 'true',
+    database: process.env.DB_NAME || 'nexora',
   },
   redisUrl: process.env.REDIS_URL || '',
   jwt: {
@@ -36,7 +34,7 @@ export function assertSafeConfig() {
     const bad = [];
     if (env.jwt.accessSecret.includes('change-me') || env.jwt.accessSecret.includes('dev-')) bad.push('JWT_ACCESS_SECRET');
     if (env.jwt.refreshSecret.includes('change-me') || env.jwt.refreshSecret.includes('dev-')) bad.push('JWT_REFRESH_SECRET');
-    if (!env.db.url && (!env.db.password || env.db.password === 'change-me')) bad.push('DB_PASSWORD_or_DATABASE_URL');
+    if (!env.db.password || env.db.password === 'change-me') bad.push('DB_PASSWORD');
     if (bad.length) throw new Error(`Unsafe production config: ${bad.join(', ')}`);
   }
 }

@@ -64,21 +64,21 @@ export async function createConnectionSession({ userId, body }) {
      VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, NOW())`,
     [sessionId, userId, body.deviceId, server.id, body.mode, body.clientPublicKey, address]
   ).catch(async (e) => {
-    // Table may not exist on old DBs; create minimal table on demand (Supabase/Postgres)
-    if (e.code === '42P01') {
+    // Table may not exist on old DBs; create minimal table on demand (MySQL-safe fallback)
+    if (e && (e.code === 'ER_NO_SUCH_TABLE' || e.code === '42P01')) {
       await pool.query(`
         CREATE TABLE IF NOT EXISTS vpn_connection_sessions (
-          id CHAR(26) PRIMARY KEY,
-          user_id CHAR(26) NOT NULL REFERENCES vpn_users(id) ON DELETE CASCADE,
-          device_id CHAR(26) REFERENCES vpn_devices(id) ON DELETE SET NULL,
-          server_id CHAR(26) REFERENCES vpn_servers(id) ON DELETE SET NULL,
-          mode TEXT NOT NULL DEFAULT 'everyday',
-          status TEXT NOT NULL DEFAULT 'pending',
+          id CHAR(26) NOT NULL PRIMARY KEY,
+          user_id CHAR(26) NOT NULL,
+          device_id CHAR(26) NULL,
+          server_id CHAR(26) NULL,
+          mode VARCHAR(32) NOT NULL DEFAULT 'everyday',
+          status VARCHAR(32) NOT NULL DEFAULT 'pending',
           client_public_key VARCHAR(128),
           tunnel_address VARCHAR(64),
-          started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-          ended_at TIMESTAMPTZ
-        )`);
+          started_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          ended_at TIMESTAMP NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
       await pool.query(
         `INSERT INTO vpn_connection_sessions (id, user_id, device_id, server_id, mode, status, client_public_key, tunnel_address, started_at)
          VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, NOW())`,

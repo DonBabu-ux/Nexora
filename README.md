@@ -6,9 +6,9 @@ NEXORA is an intelligent network platform (Android-first) that combines secure V
 
 ## What's in this repo
 
-- `backend/` — Node.js/Express control-plane API (auth, devices, gateways, payments, admin, monitoring). **Does not carry VPN tunnel traffic.**
-- `frontend/` — Web dashboard (login/signup/dashboard/checkout callback) served by the backend.
-- `android/` — Android app (VpnService + WireGuard GoBackend integration, Wi-Fi Shield scaffolding).
+- `backend/` — Node.js/Express control-plane API (auth, devices, gateways, payments, admin, monitoring). **Does not carry VPN tunnel traffic.** MySQL migrations in `backend/migrations/`.
+- `frontend/` — React Native (TypeScript) Android-first app + native Android VPN module (`frontend/android/`, VpnService + WireGuard GoBackend).
+- `infra/` — gateway/infra scaffolding (Ansible/Docker/scripts).
 - `docs/` — Legal and deployment docs.
 - `docker-compose.yml` — Control-plane deployment (API + MySQL + Redis).
 
@@ -53,7 +53,8 @@ Subscriptions are activated **only** after verified server-side Paystack confirm
 
 ## Android APK
 
-GitHub Actions workflow builds a debug APK on push (`.github/workflows/android-build.yml`). Download the `NEXORA-debug-apk` artifact from the Actions run.
+- CI artifact: GitHub Actions workflow builds a debug APK on push (`.github/workflows/android-build.yml`) -> download the `NEXORA-debug-apk` artifact from the Actions run.
+- Release page: tag a version (`v*`) or run `.github/workflows/release-apk.yml` manually; the APK is published on the GitHub Releases page for this repo.
 
 ## Security / privacy model
 
