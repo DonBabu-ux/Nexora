@@ -11,12 +11,13 @@
 //    verifyPopSignature over `nexora.device.register.v1:<userId>:<nonce>`)
 //    without ever seeing any private key.
 //
-// Storage note (honest limitation): private keys are currently kept in
-// AsyncStorage as part of the app-private storage (AndroidManifest sets
-// allowBackup=false). Android Keystore-backed wrapping is the planned
-// hardening step once it can be validated on a physical device; no
-// encryption is claimed until then. This module is the ONLY place in JS
-// that reads/writes the private-key storage keys.
+// Storage (M3.8 U-6): private keys are encrypted at rest with an
+// AndroidKeyStore AES-GCM key via the native module (secureGet/secureSet)
+// whenever the native build is present. Values written by older builds in
+// AsyncStorage are migrated into the Keystore on first read and then
+// removed from AsyncStorage. Builds without the native module fall back to
+// app-private AsyncStorage (allowBackup=false) — development only.
+// This module is the ONLY place in JS that reads/writes private-key storage.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import nacl from 'tweetnacl';
@@ -50,22 +51,55 @@ export type RegisteredDevice = {
 
 export type DeviceIdentity = LocalKeys & {deviceId: string};
 
+// Keystore-first secret storage with legacy AsyncStorage migration (see header).
+async function getSecretValue(key: string): Promise<string | null> {
+  try {
+    const native = await vpn.secureGet(key);
+    if (native) return native;
+  } catch { /* fall through to legacy */ }
+  const legacy = await AsyncStorage.getItem(key);
+  if (legacy) {
+    try {
+      if (vpn.available()) {
+        await vpn.secureSet(key, legacy);
+        await AsyncStorage.removeItem(key);
+      }
+    } catch { /* keep legacy value usable this run */ }
+    return legacy;
+  }
+  return null;
+}
+
+async function setSecretValue(key: string, value: string): Promise<void> {
+  try {
+    await vpn.secureSet(key, value);
+    await AsyncStorage.removeItem(key);
+  } catch {
+    await AsyncStorage.setItem(key, value);
+  }
+}
+
+async function deleteSecretValue(key: string): Promise<void> {
+  try { await vpn.secureDelete(key); } catch { /* ignore */ }
+  await AsyncStorage.removeItem(key);
+}
+
 async function loadOrCreateWireGuardKeys(): Promise<{wgPrivateKey: string; wgPublicKey: string}> {
   const [priv, pub] = await Promise.all([
-    AsyncStorage.getItem(K.wgPrivate),
+    getSecretValue(K.wgPrivate),
     AsyncStorage.getItem(K.wgPublic),
   ]);
   if (priv && pub) return {wgPrivateKey: priv, wgPublicKey: pub};
   const kp = await vpn.generateKeyPair();
   if (!kp?.privateKey || !kp?.publicKey) throw new Error('Native module returned an invalid WireGuard keypair');
-  await AsyncStorage.setItem(K.wgPrivate, kp.privateKey);
+  await setSecretValue(K.wgPrivate, kp.privateKey);
   await AsyncStorage.setItem(K.wgPublic, kp.publicKey);
   return {wgPrivateKey: kp.privateKey, wgPublicKey: kp.publicKey};
 }
 
 async function loadOrCreatePopKeys(): Promise<{popSecretKey: Uint8Array; popPublicKey: string}> {
   const [secretB64, pubB64] = await Promise.all([
-    AsyncStorage.getItem(K.popSecret),
+    getSecretValue(K.popSecret),
     AsyncStorage.getItem(K.popPublic),
   ]);
   if (secretB64 && pubB64) {
@@ -76,7 +110,7 @@ async function loadOrCreatePopKeys(): Promise<{popSecretKey: Uint8Array; popPubl
   }
   const kp = nacl.sign.keyPair();
   const popPublicKey = bytesToBase64(kp.publicKey);
-  await AsyncStorage.setItem(K.popSecret, bytesToBase64(kp.secretKey));
+  await setSecretValue(K.popSecret, bytesToBase64(kp.secretKey));
   await AsyncStorage.setItem(K.popPublic, popPublicKey);
   return {popSecretKey: kp.secretKey, popPublicKey};
 }
@@ -182,7 +216,9 @@ export async function ensureRegisteredDevice(): Promise<DeviceIdentity> {
  * generate a fresh identity and register it as a new device.
  */
 export async function clearLocalDeviceIdentity(): Promise<void> {
-  await AsyncStorage.multiRemove([K.wgPrivate, K.wgPublic, K.popSecret, K.popPublic, K.deviceId]);
+  await deleteSecretValue(K.wgPrivate);
+  await deleteSecretValue(K.popSecret);
+  await AsyncStorage.multiRemove([K.wgPublic, K.popPublic, K.deviceId]);
 }
 
 /** Clears only the stored device id (e.g. after revoking this device). */

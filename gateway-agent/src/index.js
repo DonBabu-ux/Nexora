@@ -93,7 +93,7 @@ export async function runAgent({config, client, driver, peerService, signal = {s
 }
 
 export function buildRuntime(config) {
-  const driver = createWireGuardDriver({mockWg: config.mockWg, wgInterface: config.wgInterface});
+  const driver = createWireGuardDriver({mockWg: config.mockWg, wgInterface: config.wgInterface, useSudo: config.wgUseSudo});
   const client = new ControlPlaneClient({
     baseUrl: config.controlPlaneUrl,
     gatewayId: config.gatewayId,

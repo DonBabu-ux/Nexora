@@ -64,6 +64,7 @@ export function loadConfig() {
     gatewaySecret,
     wgInterface,
     mockWg,
+    wgUseSudo: String(process.env.WG_USE_SUDO || 'false').toLowerCase() === 'true',
     pollIntervalMs: num('POLL_INTERVAL_MS', 2000),
     heartbeatIntervalMs: num('HEARTBEAT_INTERVAL_MS', 30000),
     syncIntervalMs: num('SYNC_INTERVAL_MS', 120000),

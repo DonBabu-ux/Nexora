@@ -1,4 +1,5 @@
-import React, {useEffect, useState} from 'react';
+import React, {useCallback, useEffect, useState} from 'react';
+import {useFocusEffect} from '@react-navigation/native';
 import {View, Text} from 'react-native';
 import {api} from '../../lib/api';
 import {vpn} from '../../lib/vpn';
@@ -25,15 +26,18 @@ export default function HomeScreen() {
   // Read-only device status check: reports whether THIS device's key is
   // already registered to the signed-in user. Never registers anything and
   // never invents a device id.
-  async function checkDeviceStatus() {
+  // Returns 'registered' | 'unregistered' (definitive) | 'unknown' (check failed).
+  async function checkDeviceStatus(): Promise<'registered' | 'unregistered' | 'unknown'> {
     try {
       const keys = await loadOrCreateLocalKeys();
       const reg = await findRegisteredDevice(keys.wgPublicKey);
       setDeviceStatus(reg
         ? `Device registered (${reg.id.slice(-6)}).`
         : 'Device not registered yet — first Connect registers it with proof-of-possession.');
+      return reg ? 'registered' : 'unregistered';
     } catch {
       setDeviceStatus('Device status unavailable (sign-in or Android native build required).');
+      return 'unknown';
     }
   }
 
@@ -41,6 +45,26 @@ export default function HomeScreen() {
     refreshStatus().catch(() => {});
     checkDeviceStatus().catch(() => {});
   }, []);
+
+  // U-4: if this device was revoked/unregistered server-side while the tunnel
+  // is up, tear the tunnel down as soon as the user returns to this screen.
+  // ('unknown' never disconnects — only a definitive server answer does.)
+  useFocusEffect(useCallback(() => {
+    (async () => {
+      const regState = await checkDeviceStatus().catch(() => 'unknown' as const);
+      await refreshStatus().catch(() => {});
+      if (regState !== 'unregistered') return;
+      const current = useVpnStore.getState();
+      if (current.state === 'CONNECTED' || current.state === 'CONNECTING') {
+        if (vpn.available()) await vpn.disconnect().catch(() => {});
+        if (current.sessionId) {
+          await api.post(`/api/v1/connections/${current.sessionId}/disconnect`, {}, {auth: true}).catch(() => {});
+        }
+        current.setState('DISCONNECTED');
+        current.setError('This device is no longer registered (it may have been revoked). Tunnel disconnected.');
+      }
+    })().catch(() => {});
+  }, []));
 
   async function onConnect() {
     setBusy(true); setError(null);
@@ -56,9 +80,15 @@ export default function HomeScreen() {
       const config = String(res.wireguardConfigTemplate || '').replace('<CLIENT_PRIVATE_KEY_ON_DEVICE>', identity.wgPrivateKey);
       await vpn.connect(config);
       setSessionId(res?.session?.id || null);
-      // Do not claim connected until native reports it.
+      // Do not claim connected until native reports it. Native CONNECTED now
+      // additionally means a WireGuard handshake was confirmed (U-1).
       const st = await vpn.getStatus();
-      setState((st?.state as any) || 'CONNECTING');
+      if (st?.state === 'ERROR') {
+        setError('Native tunnel failed to start, or no WireGuard handshake was confirmed. Check gateway reachability/UDP and try again.');
+        setState('ERROR');
+      } else {
+        setState((st?.state as any) || 'CONNECTING');
+      }
     } catch (e: any) {
       setError(e.message || 'Connect failed');
       setState('ERROR');
@@ -87,7 +117,7 @@ export default function HomeScreen() {
         <View style={{marginTop:18, padding:16, backgroundColor:'#0E1419', borderRadius:14, borderWidth:1, borderColor:colors.border}}>
           <Text style={{color:colors.textDim, fontSize:12}}>STATUS</Text>
           <Text style={{color:stateColor, fontSize:24, fontWeight:'700', marginTop:6}}>{state}</Text>
-          <Body style={{marginTop:6}}>{connected ? 'Tunnel active (native-reported). Traffic routed through VPN interface.' : 'Not connected. Connect requires a provisioned gateway + registered device.'}</Body>
+          <Body style={{marginTop:6}}>{connected ? 'Tunnel active with confirmed WireGuard handshake (native-reported). Traffic routed through VPN interface.' : 'Not connected. Connect requires a provisioned gateway + registered device.'}</Body>
           {statusMsg ? <Mono style={{marginTop:8}}>{statusMsg}</Mono> : null}
           {lastError ? <Text style={{color:colors.danger, marginTop:10}}>{lastError}</Text> : null}
         </View>

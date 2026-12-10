@@ -59,9 +59,12 @@ function assertPeerArgs({publicKey, tunnelAddress} = {}) {
 }
 
 export class SystemWireGuard {
-  constructor({wgInterface = 'wg0', run = null} = {}) {
+  constructor({wgInterface = 'wg0', run = null, useSudo = false} = {}) {
     if (!WG_INTERFACE_RE.test(wgInterface)) throw new Error(`invalid WireGuard interface name: ${wgInterface}`);
     this.wgInterface = wgInterface;
+    // Fixed argv prefix: either plain `wg` (unit runs as root) or
+    // `sudo -n wg` (unit runs unprivileged with a scoped sudoers rule).
+    this.commandPrefix = useSudo ? ['sudo', '-n', 'wg'] : ['wg'];
     this.run = run || (async (cmd, args) => {
       const {stdout} = await execFileAsync(cmd, args, {timeout: 15000, maxBuffer: 1024 * 1024});
       return {stdout};
@@ -70,18 +73,18 @@ export class SystemWireGuard {
 
   async provision({publicKey, tunnelAddress}) {
     assertPeerArgs({publicKey, tunnelAddress});
-    await this.run('wg', ['set', this.wgInterface, 'peer', publicKey, 'allowed-ips', tunnelAddress]);
+    await this.run(this.commandPrefix[0], [...this.commandPrefix.slice(1), 'set', this.wgInterface, 'peer', publicKey, 'allowed-ips', tunnelAddress]);
     return {applied: true};
   }
 
   async revoke({publicKey}) {
     assertPeerArgs({publicKey});
-    await this.run('wg', ['set', this.wgInterface, 'peer', publicKey, 'remove']);
+    await this.run(this.commandPrefix[0], [...this.commandPrefix.slice(1), 'set', this.wgInterface, 'peer', publicKey, 'remove']);
     return {applied: true};
   }
 
   async listPeers() {
-    const {stdout} = await this.run('wg', ['show', this.wgInterface, 'dump']);
+    const {stdout} = await this.run(this.commandPrefix[0], [...this.commandPrefix.slice(1), 'show', this.wgInterface, 'dump']);
     const lines = String(stdout || '').split('\n').filter((l) => l.trim().length);
     // First line is the interface itself; peer lines are tab-separated:
     // public-key \t preshared-key \t endpoint \t allowed-ips \t handshake \t rx \t tx \t keepalive
@@ -97,7 +100,7 @@ export class SystemWireGuard {
 
   async interfaceUp() {
     try {
-      await this.run('wg', ['show', this.wgInterface]);
+      await this.run(this.commandPrefix[0], [...this.commandPrefix.slice(1), 'show', this.wgInterface]);
       return true;
     } catch {
       return false;
@@ -105,6 +108,6 @@ export class SystemWireGuard {
   }
 }
 
-export function createWireGuardDriver({mockWg = false, wgInterface = 'wg0', run = null} = {}) {
-  return mockWg ? new MockWireGuard() : new SystemWireGuard({wgInterface, run});
+export function createWireGuardDriver({mockWg = false, wgInterface = 'wg0', run = null, useSudo = false} = {}) {
+  return mockWg ? new MockWireGuard() : new SystemWireGuard({wgInterface, run, useSudo});
 }

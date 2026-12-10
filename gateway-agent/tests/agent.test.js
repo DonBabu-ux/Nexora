@@ -130,6 +130,18 @@ test('system driver invokes wg with fixed argv (no shell) and parses dump output
   ]);
 });
 
+test('system driver with useSudo prefixes fixed sudo argv (no shell)', async () => {
+  const calls = [];
+  const run = async (cmd, args) => { calls.push({cmd, args}); return {stdout: ''}; };
+  const driver = new SystemWireGuard({wgInterface: IFACE, run, useSudo: true});
+  await driver.provision({publicKey: PUB1, tunnelAddress: '10.66.0.2/32'});
+  assert.deepEqual(calls[0], {cmd: 'sudo', args: ['-n', 'wg', 'set', 'wg0', 'peer', PUB1, 'allowed-ips', '10.66.0.2/32']});
+  // Driver itself rejects malformed inputs even if a caller bypasses PeerService.
+  await assert.rejects(() => driver.provision({publicKey: 'bad; rm -rf /', tunnelAddress: '10.66.0.2/32'}), /invalid WireGuard public key/);
+  await assert.rejects(() => driver.provision({publicKey: PUB1, tunnelAddress: '10.66.0.2/32;id'}), /single IPv4 \/32/);
+  assert.equal(calls.length, 1, 'invalid inputs must never reach process invocation');
+});
+
 test('heartbeat reports interface state and local metrics honestly', async () => {
   const driver = new MockWireGuard();
   const hb = await collectHeartbeat(driver, {agentVersion: '1.0.0', wgInterface: IFACE});
