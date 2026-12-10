@@ -13,7 +13,7 @@ const deviceLimiter = rateLimit({ windowMs: 60 * 1000, limit: 30, standardHeader
 // stored server-side keyed by userId (issueNonce) and consumed exactly once
 // by registerDevice. An unbound/unauthenticated nonce could never be consumed.
 router.post('/nonce', deviceLimiter, requireAuth, asyncHandler(async (req, res) => {
-  const { nonce, expiresInSeconds } = issueNonce(req.auth.userId);
+  const { nonce, expiresInSeconds } = await issueNonce(req.auth.userId);
   res.json({ nonce, expiresIn: expiresInSeconds, expiresInSeconds });
 }));
 

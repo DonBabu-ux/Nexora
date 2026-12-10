@@ -11,12 +11,12 @@ const gsLimiter = rateLimit({ windowMs: 60 * 1000, limit: 30, standardHeaders: t
 
 router.post('/rotation', requireAuth, gsLimiter, asyncHandler(async (req, res) => {
   const request = parseBody(geoShiftRequestSchema, req);
-  const result = await initiateGeoShift(request);
+  const result = await initiateGeoShift({userId: req.auth.userId, request});
   res.json(result);
 }));
 
 router.get('/status', requireAuth, gsLimiter, asyncHandler(async (req, res) => {
-  const status = await getGeoShiftStatus();
+  const status = await getGeoShiftStatus(req.auth.userId);
   res.json(status);
 }));
 

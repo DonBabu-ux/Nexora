@@ -1,6 +1,7 @@
 pluginManagement { includeBuild("../node_modules/@react-native/gradle-plugin") }
 plugins { id("com.facebook.react.settings") }
-extensions.configure(com.facebook.react.ReactSettingsExtension){ ex -> ex.autolinkLibrariesFromCommand() }
+// RN 0.74: com.facebook.react.settings is a stub plugin (no extension);
+// autolinking is configured via the react{} block in app/build.gradle.
 rootProject.name = 'NexoraMobile'
 include ':app'
 includeBuild('../node_modules/@react-native/gradle-plugin')

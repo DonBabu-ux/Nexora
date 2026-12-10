@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { getPool } from '../config/db.js';
 import { newId } from '../utils/ids.js';
 import { queueRevocationsForDevice } from './gatewayProvisioning.service.js';
+import { sha256Hex } from '../utils/crypto.js';
 
 const WG_KEY_RE = /^[A-Za-z0-9+/]{43}=$/;
 
@@ -32,24 +33,58 @@ export function createNonce() {
 }
 
 const NONCE_TTL_MS = 5 * 60 * 1000;
+const NONCE_TTL_SECONDS = NONCE_TTL_MS / 1000;
 
-// In-memory nonce store (sufficient for single-process M2; move to Redis for multi-node).
-const nonces = new Map(); // key: `${userId}:${nonce}` -> expiresAt
+// Nonce store: DB-backed (registration_nonces, migration 0009) so issuance
+// and consumption are atomic and shared across control-plane instances.
+// The raw nonce is never stored — only its SHA-256 hash. If the DB is
+// unreachable (or the table is not migrated yet), fall back to the in-memory
+// map (single-instance only) rather than failing registration outright.
+const memoryNonces = new Map(); // key: `${userId}:${nonce}` -> expiresAt
 
-export function issueNonce(userId) {
-  const nonce = createNonce();
-  nonces.set(`${userId}:${nonce}`, Date.now() + NONCE_TTL_MS);
-  // opportunistic cleanup
-  for (const [k, exp] of nonces) if (exp < Date.now()) nonces.delete(k);
-  return { nonce, expiresInSeconds: NONCE_TTL_MS / 1000 };
+function memoryIssue(userId, nonce) {
+  memoryNonces.set(`${userId}:${nonce}`, Date.now() + NONCE_TTL_MS);
+  for (const [k, exp] of memoryNonces) if (exp < Date.now()) memoryNonces.delete(k);
 }
 
-export function consumeNonce(userId, nonce) {
+function memoryConsume(userId, nonce) {
   const k = `${userId}:${nonce}`;
-  const exp = nonces.get(k);
+  const exp = memoryNonces.get(k);
   if (!exp) return false;
-  nonces.delete(k);
+  memoryNonces.delete(k);
   return exp >= Date.now();
+}
+
+export async function issueNonce(userId, poolOverride) {
+  const nonce = createNonce();
+  try {
+    const pool = poolOverride || getPool();
+    await pool.query(
+      `INSERT INTO registration_nonces (id, user_id, nonce_hash, expires_at)
+       VALUES (?, ?, ?, DATE_ADD(NOW(), INTERVAL ? SECOND))`,
+      [newId(), userId, sha256Hex(nonce), NONCE_TTL_SECONDS],
+    );
+    return {nonce, expiresInSeconds: NONCE_TTL_SECONDS, store: 'db'};
+  } catch (e) {
+    console.warn(`[devices] DB nonce store unavailable (${e.code || e.message}); falling back to in-memory nonces`);
+    memoryIssue(userId, nonce);
+    return {nonce, expiresInSeconds: NONCE_TTL_SECONDS, store: 'memory'};
+  }
+}
+
+export async function consumeNonce(userId, nonce, poolOverride) {
+  try {
+    const pool = poolOverride || getPool();
+    const [result] = await pool.query(
+      'DELETE FROM registration_nonces WHERE user_id = ? AND nonce_hash = ? AND expires_at > NOW()',
+      [userId, sha256Hex(nonce)],
+    );
+    if (result.affectedRows > 0) return true;
+    // Not in DB (expired, unknown, or issued via memory fallback): check memory.
+    return memoryConsume(userId, nonce);
+  } catch {
+    return memoryConsume(userId, nonce);
+  }
 }
 
 export function verifyPopSignature({ popPublicKeyB64, nonce, signatureB64, userId }) {
@@ -70,7 +105,7 @@ export function verifyPopSignature({ popPublicKeyB64, nonce, signatureB64, userI
 }
 
 export async function registerDevice({ userId, body }) {
-  if (!consumeNonce(userId, body.nonce)) {
+  if (!(await consumeNonce(userId, body.nonce))) {
     const err = new Error('Invalid or expired registration nonce'); err.status = 400; err.code = 'INVALID_NONCE'; throw err;
   }
   const ok = verifyPopSignature({ popPublicKeyB64: body.popPublicKey, nonce: body.nonce, signatureB64: body.signature, userId });

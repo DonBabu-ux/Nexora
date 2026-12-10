@@ -9,7 +9,7 @@ const router = Router();
 const netLimiter = rateLimit({ windowMs: 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false });
 
 router.get('/status', requireAuth, netLimiter, asyncHandler(async (req, res) => {
-  const status = await getNetworkStatus();
+  const status = await getNetworkStatus(req.auth.userId);
   res.json(status);
 }));
 

@@ -1,33 +1,39 @@
-import { Router } from 'express';
+import {Router} from 'express';
 import rateLimit from 'express-rate-limit';
-import { asyncHandler } from '../middleware/errors.js';
-import { parseBody } from '../utils/validate.js';
-import { runSecurityDiagnostics, validateMode, modeToPolicy } from '../services/security.service.js';
-import { requireAuth } from '../middleware/auth.js';
+import {asyncHandler} from '../middleware/errors.js';
+import {runSecurityDiagnostics, validateMode, modeToPolicy} from '../services/security.service.js';
+import {getNetworkStatus, getNetworkPreferences, updateNetworkPreferences} from '../services/network.service.js';
+import {requireAuth} from '../middleware/auth.js';
 
 const router = Router();
-const securityLimiter = rateLimit({ windowMs: 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false });
+const securityLimiter = rateLimit({windowMs: 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false});
 
 router.post('/diagnostics', requireAuth, securityLimiter, asyncHandler(async (req, res) => {
-  const { tunnelState, dnsResolverInfo } = req.body || {};
-  const diagnostics = await runSecurityDiagnostics(tunnelState, dnsResolverInfo);
+  // Server-derived only: client-supplied tunnelState claims are ignored.
+  const diagnostics = await runSecurityDiagnostics(req.auth.userId);
   res.json(diagnostics);
 }));
 
 router.post('/mode', requireAuth, securityLimiter, asyncHandler(async (req, res) => {
-  const { mode } = req.body || {};
+  const {mode} = req.body || {};
   validateMode(mode);
+  await updateNetworkPreferences(req.auth.userId, {mode});
   const policy = modeToPolicy(mode);
-  res.json({ mode, policy });
+  res.json({mode, policy});
 }));
 
 router.get('/status', requireAuth, securityLimiter, asyncHandler(async (req, res) => {
-  // Return current security posture summary
+  const [prefs, net] = await Promise.all([
+    getNetworkPreferences(req.auth.userId),
+    getNetworkStatus(req.auth.userId),
+  ]);
   res.json({
-    mode: 'everyday', // would come from user settings
-    tunnelState: 'DISCONNECTED', // would come from VPN service state
-    leakProtection: true,
-    threatFiltering: true
+    mode: prefs.mode,
+    tunnelState: net.tunnelState,
+    provisioned: net.provisioned,
+    assignmentStatus: net.assignmentStatus,
+    leakProtection: 'not_run',
+    threatFiltering: 'not_run',
   });
 }));
 

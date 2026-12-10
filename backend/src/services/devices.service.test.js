@@ -17,22 +17,22 @@ function signMessage({privateKey, userId, nonce}) {
   return crypto.sign(null, message, privateKey).toString('base64');
 }
 
-test('issueNonce issues a single-use nonce bound to the user', () => {
+test('issueNonce issues a single-use nonce bound to the user (memory fallback)', async () => {
   const userId = '01TESTUSER000000000000000';
-  const {nonce, expiresInSeconds} = issueNonce(userId);
+  const {nonce, expiresInSeconds} = await issueNonce(userId);
   assert.equal(expiresInSeconds, 300);
-  assert.equal(consumeNonce(userId, nonce), true);
+  assert.equal(await consumeNonce(userId, nonce), true);
   // Single use: second consume must fail (replay protection).
-  assert.equal(consumeNonce(userId, nonce), false);
+  assert.equal(await consumeNonce(userId, nonce), false);
   // A nonce issued for one user must not be consumable by another.
-  const other = issueNonce(userId);
-  assert.equal(consumeNonce('01OTHERUSER00000000000000', other.nonce), false);
-  assert.equal(consumeNonce(userId, 'never-issued-nonce-value'), false);
+  const other = await issueNonce(userId);
+  assert.equal(await consumeNonce('01OTHERUSER00000000000000', other.nonce), false);
+  assert.equal(await consumeNonce(userId, 'never-issued-nonce-value'), false);
 });
 
-test('verifyPopSignature accepts a valid Ed25519 signature over the register context', () => {
+test('verifyPopSignature accepts a valid Ed25519 signature over the register context', async () => {
   const userId = '01TESTUSER000000000000000';
-  const {nonce} = issueNonce(userId);
+  const {nonce} = await issueNonce(userId);
   const {privateKey, rawPublic} = makeEd25519Keypair();
   const signature = signMessage({privateKey, userId, nonce});
   assert.equal(
@@ -41,9 +41,9 @@ test('verifyPopSignature accepts a valid Ed25519 signature over the register con
   );
 });
 
-test('verifyPopSignature rejects wrong-user, wrong-nonce and tampered signatures', () => {
+test('verifyPopSignature rejects wrong-user, wrong-nonce and tampered signatures', async () => {
   const userId = '01TESTUSER000000000000000';
-  const {nonce} = issueNonce(userId);
+  const {nonce} = await issueNonce(userId);
   const {privateKey, rawPublic} = makeEd25519Keypair();
   const popPublicKeyB64 = rawPublic.toString('base64');
   const signature = signMessage({privateKey, userId, nonce});
@@ -73,9 +73,9 @@ test('verifyPopSignature rejects wrong-user, wrong-nonce and tampered signatures
   );
 });
 
-test('verifyPopSignature accepts base64url-encoded signatures', () => {
+test('verifyPopSignature accepts base64url-encoded signatures', async () => {
   const userId = '01TESTUSER000000000000000';
-  const {nonce} = issueNonce(userId);
+  const {nonce} = await issueNonce(userId);
   const {privateKey, rawPublic} = makeEd25519Keypair();
   const signature = signMessage({privateKey, userId, nonce})
     .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -83,4 +83,43 @@ test('verifyPopSignature accepts base64url-encoded signatures', () => {
     verifyPopSignature({popPublicKeyB64: rawPublic.toString('base64'), nonce, signatureB64: signature, userId}),
     true,
   );
+});
+
+test('DB-backed nonce store: issue+consume via registration_nonces semantics', async () => {
+  const rows = new Map();
+  const fakePool = {
+    async query(sql, params = []) {
+      const norm = sql.replace(/\s+/g, ' ');
+      if (norm.startsWith('INSERT INTO registration_nonces')) {
+        const key = `${params[1]}:${params[2]}`;
+        if (rows.has(key)) { const e = new Error('dup'); e.code = 'ER_DUP_ENTRY'; throw e; }
+        rows.set(key, true);
+        return [{affectedRows: 1}, []];
+      }
+      if (norm.startsWith('DELETE FROM registration_nonces')) {
+        const key = `${params[0]}:${params[1]}`;
+        const had = rows.delete(key);
+        return [{affectedRows: had ? 1 : 0}, []];
+      }
+      throw new Error('unexpected SQL: ' + norm.slice(0, 80));
+    },
+  };
+  const userId = '01DBUSER000000000000000001';
+  const issued = await issueNonce(userId, fakePool);
+  assert.equal(issued.store, 'db');
+  assert.equal(rows.size, 1);
+  // Raw nonce must never be stored (only its hash as map key suffix).
+  assert.ok(![...rows.keys()].some((k) => k.includes(issued.nonce)), 'raw nonce not stored');
+  assert.equal(await consumeNonce(userId, issued.nonce, fakePool), true);
+  assert.equal(await consumeNonce(userId, issued.nonce, fakePool), false);
+  assert.equal(rows.size, 0);
+});
+
+test('nonce fallback: DB failure falls back to single-use memory store', async () => {
+  const failingPool = {async query() { const e = new Error('connect refused'); e.code = 'ECONNREFUSED'; throw e; }};
+  const userId = '01FALLBACKUSER00000000001';
+  const issued = await issueNonce(userId, failingPool);
+  assert.equal(issued.store, 'memory');
+  assert.equal(await consumeNonce(userId, issued.nonce, failingPool), true);
+  assert.equal(await consumeNonce(userId, issued.nonce, failingPool), false);
 });

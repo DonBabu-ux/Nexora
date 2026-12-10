@@ -25,5 +25,24 @@ jobs:
         run: npm ci
       - name: Syntax check
         run: npm run check
+      - name: Unit tests (device PoP + gateway contract)
+        run: npm test
       - name: Verify migrations present
-        run: ls -la migrations && test -f migrations/0004_m8_billing_admin_monitoring.sql
+        run: ls -la migrations && test -f migrations/0008_gateway_agent.sql && test -f migrations/0009_registration_nonces_privacy_events.sql
+
+  gateway-agent-test:
+    name: Gateway agent tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: gateway-agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Syntax check agent sources
+        run: for f in src/*.js src/services/*.js; do node --check "$f"; done
+      - name: Unit tests (mocked WireGuard driver)
+        run: npm test
