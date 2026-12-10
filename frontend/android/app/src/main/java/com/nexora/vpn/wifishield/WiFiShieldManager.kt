@@ -44,7 +44,7 @@ class WiFiShieldManager(private val context: Context, private val vpnService: Vp
                 ConnectivityManager.CONNECTIVITY_ACTION -> {
                     handleConnectivityChange(intent)
                 }
-                -> {
+                else -> {
                     Log.d("WiFiShield", "Network action: $action")
                 }
             }
@@ -73,7 +73,8 @@ class WiFiShieldManager(private val context: Context, private val vpnService: Vp
 
     private fun checkWiFiSecurity(networkInfo: NetworkInfo) {
         val capabilities = networkInfo.extraInfo ?: ""
-        val ssid = networkInfo.BSSID ?: "unknown"
+        // NetworkInfo has no BSSID; extraInfo carries the SSID for Wi-Fi networks.
+        val ssid = capabilities.ifEmpty { "unknown" }
 
         // Spec checks:
         // 1. Detect open/weakly secured networks
@@ -123,7 +124,23 @@ class WiFiShieldManager(private val context: Context, private val vpnService: Vp
         }
     }
 
-    private fun getMobileDataCost(networkInfo: NetworkInfo): String? {
+    /**
+     * Attempts auto-protection by (re)starting NexoraVpnService with no action,
+     * which triggers its persisted-config restore path (START_STICKY redelivery
+     * semantics). If no config was ever persisted the service simply stays down
+     * and logs it — auto-protect never fabricates a tunnel config.
+     */
+    private fun activateVpnIfPossible(message: String) {
+        Log.w("WiFiShield", message)
+        try {
+            val intent = Intent(context, com.nexora.vpn.service.NexoraVpnService::class.java)
+            ContextCompat.startForegroundService(context, intent)
+        } catch (e: Exception) {
+            Log.e("WiFiShield", "Auto-protect start failed", e)
+        }
+    }
+
+    private fun getMobileDataCost(networkInfo: NetworkInfo): Int? {
         // API level 16+ can get link speed/meteredness
         // In production: query TelephonyManager for data cost per MB
         // Scaffold: return null (cost detection not implemented in M4)
@@ -142,7 +159,7 @@ class WiFiShieldManager(private val context: Context, private val vpnService: Vp
         val hash = hashNetworkId(ssid, bssid)
         trustedWifiHashes.add(hash)
         // Persist in SharedPreferences (production); for M4 scaffold: just in-memory
-        Log.d("WiFiShield", "Trusted network: ${ssid.substring(0, Math.min(ssid.length, 16))}… (${permanent ? 'permanent' : 'temporary'})")
+        Log.d("WiFiShield", "Trusted network: ${ssid.substring(0, Math.min(ssid.length, 16))}… (${if (permanent) "permanent" else "temporary"})")
     }
 
     private fun hashNetworkId(ssid: String, bssid: String): String {
@@ -199,7 +216,12 @@ class WiFiShieldManager(private val context: Context, private val vpnService: Vp
         val intentFilter = android.content.IntentFilter().apply {
             addAction(ConnectivityManager.CONNECTIVITY_ACTION)
         }
-        context.registerReceiver(networkChangeReceiver, intentFilter)
+        ContextCompat.registerReceiver(
+            context,
+            networkChangeReceiver,
+            intentFilter,
+            ContextCompat.RECEIVER_EXPORTED,
+        )
         Log.d("WiFiShield", "Network change monitoring started")
     }
 

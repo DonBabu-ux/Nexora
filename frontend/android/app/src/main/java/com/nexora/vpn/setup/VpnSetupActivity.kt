@@ -5,8 +5,6 @@ import android.content.Intent
 import android.net.VpnService
 import android.os.Bundle
 import android.util.Log
-import androidx.activity.result.ActivityResultLauncher
-import androidx.activity.result.contract.ActivityResultContracts
 import android.widget.Toast
 
 /**
@@ -21,39 +19,36 @@ import android.widget.Toast
  */
 class VpnSetupActivity : Activity() {
 
-    // Contract for the system VPN confirmation result
-    private val vpnResultLauncher: ActivityResultLauncher<Intent> = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            // User accepted the VPN profile; proceed to start the tunnel.
+    private companion object { const val REQ_VPN_PREPARE = 1001 }
+
+    // System VPN confirmation result (framework Activity API; this activity
+    // does not extend ComponentActivity, so ActivityResultLauncher is unavailable).
+    @Deprecated("startActivityForResult is deprecated but functional for this single-shot setup flow")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_VPN_PREPARE) return
+        if (resultCode == Activity.RESULT_OK) {
             Log.i("VpnSetup", "User accepted VPN configuration")
-            // TODO: retrieve the configured NexoraVpnService instance and call connectVpn()
-            // In the Capacitor plugin flow, the plugin holds the service binder and calls connectVpn().
             Toast.makeText(this, "VPN configuration accepted – connecting…", Toast.LENGTH_LONG).show()
         } else {
-            // User declined the VPN profile.
             Log.w("VpnSetup", "User declined VPN configuration")
             Toast.makeText(this, "VPN setup cancelled by user", Toast.LENGTH_LONG).show()
-            // Return to main screen; the app may offer to retry or explain why VPN is needed.
             finish()
         }
     }
 
-    /** Invoked from the Capacitor plugin or native code to start the VPN setup flow. */
+    /** Invoked from native code to start the VPN setup flow. */
     fun launchVpnSetup(service: com.nexora.vpn.service.NexoraVpnService) {
-        // Build an Intent that asks the user to confirm the VPN profile.
-        // The system will display the configured local address, remote endpoint, and data usage warning.
-        val vpnservice = android.net.VpnService.prepare(this)
-        if (vpnservice) {
-            // VPN is already configured and ready for the user to accept.
-            val confirmIntent = vpnservice.createVpnConfirmationIntent()
-            vpnResultLauncher.launch(confirmIntent)
+        // VpnService.prepare() is the public API contract: it returns an intent
+        // to ask the user to confirm the VPN, or null when already prepared.
+        // (createVpnConfirmationIntent() is not part of the public SDK surface.)
+        val prepareIntent = VpnService.prepare(this)
+        if (prepareIntent != null) {
+            @Suppress("DEPRECATION")
+            startActivityForResult(prepareIntent, REQ_VPN_PREPARE)
         } else {
-            // VPN is not yet configured; the user must add it in System Settings first.
-            // We can prompt them, or the Capacitor plugin can handle the "prepare" flow.
-            Log.w("VpnSetup", "VPN not prepared; user must add VPN profile in Settings first")
-            Toast.makeText(this, "Please add NEXORA VPN in Settings → Network & Internet → VPN first", Toast.LENGTH_LONG).show()
+            Log.i("VpnSetup", "VPN permission already granted")
+            Toast.makeText(this, "VPN permission already granted", Toast.LENGTH_SHORT).show()
             finish()
         }
     }
@@ -65,7 +60,8 @@ class VpnSetupActivity : Activity() {
         // Real VPN permission flow: ask system to prepare VPN. If already prepared, RESULT_OK path is used.
         val prepareIntent = VpnService.prepare(this)
         if (prepareIntent != null) {
-            vpnResultLauncher.launch(prepareIntent)
+            @Suppress("DEPRECATION")
+            startActivityForResult(prepareIntent, REQ_VPN_PREPARE)
         } else {
             // Already prepared / no user confirmation needed.
             Toast.makeText(this, "VPN permission already granted", Toast.LENGTH_SHORT).show()

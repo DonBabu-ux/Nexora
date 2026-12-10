@@ -94,6 +94,7 @@ deployed control-plane URL) is listed explicitly — nothing was fabricated.
 | F-6 | Diagnostics/usage/network services were fabricated stubs (zeros, client-claimed state) | Audit → implemented real persistence |
 | F-7 | `settings.gradle`/`app/build.gradle` used RN 0.75-only APIs → project could not build at all on RN 0.74 | First real Gradle build |
 | F-8 | Registration nonces in-memory only (broken multi-instance) | Audit → DB-backed |
+| F-9 | App Kotlin scaffold files never compiled: missing brace/import, ComponentActivity-only APIs, removed SDK method, invalid `when`/ternary/type errors | Direct `kotlinc` compile of all app sources |
 
 (Plus M3.7's DB-1…DB-4, SEC-1/2, AND-1/2 and M3.8's U-1…U-6 fixes.)
 
@@ -131,21 +132,36 @@ dev builds.
 | Migrations (real MySQL 8.0.46) | `npm run migrate` on empty DB | **0001–0009 apply clean, exit 0**; re-run idempotent |
 | Backend integration (live HTTP + MySQL) | ad-hoc script, template mode | **ALL OK**: PoP register + DB-nonce lifecycle, usage aggregation/budget, cross-user 404s, network prefs, security mode/diagnostics (client CONNECTED claim ignored), server inventory + authz (403s), GeoShift DE↔KE, PrivateSphere CRUD, operator health |
 | Mocked gateway round-trip (M3/M3.7) | agent subprocess + fake pool / live DB | Register→provision→ack→sync-repair→revoke→replay/foreign rejection: **ALL OK** |
-| Android Kotlin compile | Gradle `:app:compileDebugKotlin` (local SDK/NDK installed this pass) | **See §5** |
+| Android Kotlin compile | `kotlinc 1.9.24` vs android-34 + resolved AARs (Gradle resource tasks pass; AAPT2 exec blocked by arm64 host, §5) | **Exit 0** (23 deprecation warnings); full APK packaging gated on x86-64 CI |
 | Live WireGuard/Android traffic | — | **Not run — no VPS/device in this environment** |
 
 ---
 
 ## 5. Build status
 
-- TypeScript: ✅ clean with real dependencies.
-- Gradle configure: ✅ (after F-7 fixes) — settings + RN plugin compile.
-- Kotlin compile / APK: **recorded in the final addendum below once the
-  background Gradle run finishes** (this host is slow; the first attempt
-  hung in settings evaluation due to the F-7 defects, subsequent runs
-  progress through the included-build and app tasks).
+- TypeScript: ✅ `tsc --noEmit` exit 0 with real `node_modules`.
+- Gradle configure: ✅ after F-7 fixes — settings + RN included-build compile.
+- Gradle resource tasks: ✅ generate/merge/process resources and manifests
+  pass; `processDebugResources` then fails **only** on this arm64 host
+  because Google's AAPT2 binaries are x86-64 (verified ELF e_machine=62;
+  direct exec impossible; a qemu-user wrapper starts AAPT2 but the daemon
+  protocol hangs under emulation in proot). CI runners are x86-64, where
+  AAPT2 runs natively — packaging remains gated there, honestly unproven here.
+- **Kotlin source compile: ✅ exit 0.** All 9 app Kotlin sources were compiled
+  with `kotlinc 1.9.24` (the project's Kotlin version) against
+  android-34 `android.jar` + the exact dependency AARs Gradle resolved
+  (React Native, WireGuard tunnel, AndroidX), with stubs only for the two
+  Gradle-generated classes (`PackageList`, `BuildConfig`) and `R`.
+  This caught and fixed real pre-existing errors in scaffold files that had
+  never reached compilation: `NexoraApplication` (missing brace/import),
+  `VpnSetupActivity` (ComponentActivity-only API on a framework Activity;
+  removed-from-SDK `createVpnConfirmationIntent`), `WiFiShieldManager`
+  (invalid `when` branch, Java ternary, `NetworkInfo.BSSID`, undefined
+  `activateVpnIfPossible`, String/Int cost comparison). Remaining output:
+  23 warnings, all deprecations in the WiFi scaffold.
 - CI (`.github/workflows/android-build.yml`, `backend-ci.yml`,
-  `release-apk.yml`) is the durable build gate on every push.
+  `release-apk.yml`) is the durable full-build gate on every push; the
+  x86-64 packaging result there is the remaining proof for the APK itself.
 
 ## 6. Deployment readiness
 

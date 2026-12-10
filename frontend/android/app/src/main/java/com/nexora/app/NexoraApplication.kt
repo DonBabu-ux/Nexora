@@ -1,6 +1,7 @@
 package com.nexora.app
 
 import android.app.Application
+import android.util.Log
 import com.nexora.vpn.service.NexoraVpnService
 
 /**
@@ -23,5 +24,6 @@ class NexoraApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         Log.i("NexoraApplication", "NEXORA application started")
-        // TODO: here we could register network callbacks, etc.
+        // Network callbacks are registered by NexoraVpnService itself (onCreate).
     }
+}
