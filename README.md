@@ -10,7 +10,7 @@ NEXORA is an intelligent network platform (Android-first) that combines secure V
 - `frontend/` — React Native (TypeScript) Android-first app + native Android VPN module (`frontend/android/`, VpnService + WireGuard GoBackend).
 - `gateway-agent/` — gateway-side agent that pulls signed WireGuard peer operations from the control plane and applies them locally (see `docs/GATEWAY_AGENT_CONTRACT.md`).
 - `infra/` — gateway/infra scaffolding (Ansible/Docker/scripts).
-- `docs/` — Legal and deployment docs.
+- `docs/` — Legal, deployment, gateway contract/runbook/checklist docs. See `FINAL_COMPLETION_REPORT.md` for the overall status assessment.
 - `docker-compose.yml` — Control-plane deployment (API + MySQL + Redis).
 
 ## Quick start (local)
