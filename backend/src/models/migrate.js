@@ -29,11 +29,14 @@ async function run() {
     const conn = await pool.getConnection();
     try {
       await conn.beginTransaction();
-      // Allow multiple statements separated by ; (simple splitter; keep migrations straightforward)
+      // Allow multiple statements separated by ; (simple splitter; keep migrations straightforward).
+      // Strip whole-line -- comments from each chunk instead of dropping the
+      // chunk: dropping it silently skipped the first statement of any
+      // migration file that starts with a comment header.
       const statements = sql
         .split(/;\s*\n/)
-        .map((s) => s.trim())
-        .filter((s) => s.length && !s.startsWith('--'));
+        .map((s) => s.split('\n').filter((line) => !line.trim().startsWith('--')).join('\n').trim())
+        .filter((s) => s.length);
       for (const stmt of statements) {
         try { await conn.query(stmt); }
         catch (e) {

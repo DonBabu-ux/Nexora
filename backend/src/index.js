@@ -8,6 +8,7 @@ import { fileURLToPath } from 'url';
 import { env, assertSafeConfig } from './config/env.js';
 import routes from './routes/index.js';
 import { notFound, errorHandler } from './middleware/errors.js';
+import { startGatewayProvisioningJob } from './jobs/gatewayProvisioning.job.js';
 
 assertSafeConfig();
 
@@ -36,11 +37,22 @@ app.use(helmet({
   crossOriginOpenerPolicy: { policy: 'same-origin' },
   crossOriginResourcePolicy: { policy: 'same-origin' },
 }));
+// Gateway-agent sync reports can carry the full peer list; give that path a
+// larger limit (its payloads are schema-validated downstream). Registered
+// first so the global parser below skips already-parsed bodies.
+app.use('/api/v1/gateway-agent/', express.json({
+  limit: '4mb',
+  verify: (req, _res, buf) => { req.rawBody = buf.toString('utf8'); },
+}));
 app.use(express.json({
   limit: '128kb',
   verify: (req, _res, buf) => {
-    // Preserve raw body for webhook signature verification (Paystack HMAC).
-    if (req.originalUrl && req.originalUrl.startsWith('/api/v1/payments/webhook/')) {
+    // Preserve raw body for signature verification where the signature covers
+    // the exact bytes received (Paystack webhooks, gateway-agent HMAC).
+    if (req.originalUrl && (
+      req.originalUrl.startsWith('/api/v1/payments/webhook/') ||
+      req.originalUrl.startsWith('/api/v1/gateway-agent/')
+    )) {
       req.rawBody = buf.toString('utf8');
     }
   },
@@ -67,6 +79,7 @@ app.use(errorHandler);
 const server = app.listen(env.port, env.host, () => {
   console.log(`[nexora] control-plane listening on http://${env.host}:${env.port} (${env.nodeEnv})`);
   console.log('[nexora] NOTE: control plane does NOT carry user VPN traffic.');
+  startGatewayProvisioningJob();
 });
 
 function shutdown(signal) {

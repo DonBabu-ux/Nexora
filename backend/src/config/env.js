@@ -27,6 +27,20 @@ export const env = {
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean),
+  gateway: {
+    // 'agent' (default): require a provisioned peer via the gateway agent
+    // before returning tunnel config. 'template': legacy behaviour (config
+    // template from a configured server row, no agent) — migration/dev aid.
+    provisioningMode: (process.env.GATEWAY_PROVISIONING_MODE || 'agent').toLowerCase(),
+    provisionTimeoutMs: num(process.env.GATEWAY_PROVISION_TIMEOUT_MS, 15000),
+    provisionPollMs: num(process.env.GATEWAY_PROVISION_POLL_MS, 500),
+    heartbeatMaxAgeSeconds: num(process.env.GATEWAY_HEARTBEAT_MAX_AGE_SECONDS, 120),
+    operationTtlSeconds: num(process.env.GATEWAY_OPERATION_TTL_SECONDS, 600),
+    dispatchTimeoutMs: num(process.env.GATEWAY_DISPATCH_TIMEOUT_MS, 60000),
+    maxAttempts: num(process.env.GATEWAY_MAX_ATTEMPTS, 5),
+    jobEnabled: process.env.GATEWAY_PROVISIONING_JOB_ENABLED !== 'false',
+    jobIntervalMs: num(process.env.GATEWAY_PROVISIONING_JOB_INTERVAL_MS, 15000),
+  },
 };
 
 export function assertSafeConfig() {

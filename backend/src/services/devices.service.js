@@ -2,6 +2,7 @@ import { z } from 'zod';
 import crypto from 'crypto';
 import { getPool } from '../config/db.js';
 import { newId } from '../utils/ids.js';
+import { queueRevocationsForDevice } from './gatewayProvisioning.service.js';
 
 const WG_KEY_RE = /^[A-Za-z0-9+/]{43}=$/;
 
@@ -174,14 +175,26 @@ export async function revokeDevice({ userId, deviceId }) {
     await conn.query('UPDATE device_public_keys SET active = 0 WHERE device_id = ?', [deviceId]);
     // Revoke sessions bound to this device so access tokens become unusable at next check/refresh.
     await conn.query('UPDATE user_sessions SET revoked_at = NOW() WHERE device_id = ? AND revoked_at IS NULL', [deviceId]);
-    // Gateway authorization removal: mark an outbox/audit event (actual gateway peer removal happens via gateway-agent in M3+).
+    // Gateway peer revocation (M3): move assignments to REVOKING and queue
+    // REVOKE_PEER operations in this same transaction. Offline gateways keep
+    // REVOKING until the agent confirms; the job retries safely. If the M3
+    // tables are not migrated yet, degrade to the pre-M3 behaviour (device
+    // still revoked; peer removal pending migration) instead of failing.
+    let gatewayRevocationOperationIds = [];
+    try {
+      gatewayRevocationOperationIds = await queueRevocationsForDevice(conn, { deviceId });
+    } catch (e) {
+      if (e && e.code === 'ER_NO_SUCH_TABLE') {
+        console.warn('[devices] gateway peer tables missing (run migrations 0008); peer revocation queued nowhere');
+      } else { throw e; }
+    }
     await conn.query(
       `INSERT INTO security_audit_logs (id, actor_type, actor_id, action, target_type, target_id, meta_json)
        VALUES (?, 'user', ?, 'DEVICE_REVOKED', 'device', ?, ?)`,
-      [newId(), userId, deviceId, JSON.stringify({ gatewayPeerRemovalRequired: true })]
+      [newId(), userId, deviceId, JSON.stringify({ gatewayPeerRemovalRequired: true, gatewayRevocationOperationIds })]
     );
     await conn.commit();
-    return { deviceId, status: 'revoked', gatewayPeerRemovalRequired: true };
+    return { deviceId, status: 'revoked', gatewayPeerRemovalRequired: true, gatewayRevocationOperationIds };
   } catch (e) {
     await conn.rollback();
     throw e;

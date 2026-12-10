@@ -1,0 +1,26 @@
+# Example systemd unit for the NEXORA gateway agent.
+# Reference only — adjust paths/user, install manually on a real gateway.
+# The agent makes outbound-only HTTPS connections; it needs `wg` execution
+# limited to setting peers on wg0 (see README "least-privilege execution").
+
+[Unit]
+Description=NEXORA Gateway Agent
+After=network-online.target wg-quick@wg0.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=nexora-agent
+WorkingDirectory=/opt/nexora/gateway-agent
+EnvironmentFile=/opt/nexora/gateway-agent/.env
+ExecStart=/usr/bin/node /opt/nexora/gateway-agent/src/index.js
+Restart=always
+RestartSec=5
+# Hardening (adjust if setup-wg permissions require changes):
+NoNewPrivileges=false
+PrivateTmp=true
+ProtectSystem=full
+ReadOnlyPaths=/etc/wireguard
+
+[Install]
+WantedBy=multi-user.target

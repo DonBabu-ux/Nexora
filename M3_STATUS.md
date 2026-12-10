@@ -141,3 +141,208 @@ After M3 scaffold is validated on real device + gateway:
 - `NEXORA/M2_STATUS.md` — M2 status summary (for context)
 
 **Next step:** Validate M3 on a real Android device connected to a real Linux VPS gateway (KE/DE/US). Once M3 passes its test gates (real tunnel, public IP = gateway IP, survives background), proceed to M4 (reliability & security core). I can provide the M4 brief and implementation when ready.
+---
+
+## Addendum (2026-12-10) — M3 gateway-agent contract implemented
+
+> Note: the section above is the earlier (pre-master-instructions) "M3:
+> Native Android VPN Engine scaffold" record and is preserved verbatim.
+> The material below is the current M3 under the master-instructions
+> milestone numbering (Parts 1–4): gateway agent & WireGuard peer
+> provisioning. The standalone record follows.
+
+# NEXORA M3 — Gateway Agent & WireGuard Peer Provisioning
+
+**Status:** Local implementation complete with mocked WireGuard operations.
+No VPS was provisioned and no production gateway was touched. A real tunnel
+is **not** claimed until validated on a provisioned gateway + physical
+Android device (M3.6).
+
+**Contract:** `docs/GATEWAY_AGENT_CONTRACT.md` (v1)
+**Built per:** master instructions Parts 1–4, after M2 (`98c8238`).
+
+---
+
+## What was built
+
+### M3.1 — Contract (before code)
+
+- Pull-model agent contract: the agent initiates all connections, polls for
+  durable queued operations, applies them locally, and acknowledges. No
+  inbound agent port, no SSH/RPC command execution anywhere.
+- Operations: `REGISTER_GATEWAY`, `HEARTBEAT`, `PROVISION_PEER`,
+  `REVOKE_PEER`, `SYNC_PEERS`, `REPORT_STATUS`, each with unique operation
+  ids where applicable, contract version, timestamps/expiry, and
+  per-gateway HMAC authentication with replay protection.
+- Gateway identity is derived from the verified credential only.
+
+### M3.2 — Control-plane registry, state machine, queue
+
+- `backend/src/utils/gatewaySigning.js` — HMAC-SHA256 signing (key =
+  `sha256(secret)`; DB stores only that hash).
+- `backend/src/middleware/gatewayAgentAuth.js` — credential verification,
+  ±300 s timestamp window, DB-backed single-use nonces (replay-proof across
+  restarts/instances), raw-body signature verification.
+- `backend/src/validators/gateway.validator.js` — strict zod schemas for all
+  agent messages; IPv4/CIDR math; `validatePeerPayload` rejects private-key
+  fields, non-/32 addresses, out-of-pool/reserved addresses, foreign
+  interfaces.
+- `backend/src/services/gatewayProvisioning.service.js` — credential
+  management (secret shown once), address allocation from the gateway pool
+  inside transactions, durable `PROVISION_PEER`/`REVOKE_PEER` queue
+  (pull → dispatch → ack), idempotent ack handling (including
+  revoked-while-provisioning race), assignment waiting.
+- `backend/src/services/gatewaySync.service.js` — pure
+  `planReconciliation` (desired vs actual) plus register/heartbeat/sync
+  executors. Unknown gateway peers are reported, never auto-deleted.
+  Assignments of revoked devices are never desired state.
+- `backend/src/jobs/gatewayProvisioning.job.js` — sweep: dispatched-op
+  timeouts (requeue → fail at max attempts), queued-op expiry, fresh revoke
+  operations for stuck `REVOKING` assignments, nonce cleanup. Pure timeout
+  decisions unit-tested.
+- `backend/src/routes/gateways.routes.js` — admin credential create/list/
+  revoke + operator assignment/operation views under
+  `/api/v1/admin/gateways` (credential creation/revocation: admin only).
+- `backend/src/routes/gatewayAgent.routes.js` — agent API under
+  `/api/v1/gateway-agent/v1/{register,heartbeat,operations/next,
+  operations/:id/ack,sync,status}`.
+- Fixed pre-existing bug: `getRecommendedServer` used PostgreSQL `$1`/
+  `RANDOM()` placeholders and would have failed on MySQL; now MySQL `?`/`RAND()`
+  (also fixed the migration runner silently dropping the first statement of
+  comment-headed migration files).
+
+### Lifecycle (implemented states)
+
+Peer assignments: `PENDING → PROVISIONING → ACTIVE`, with `FAILED`,
+`REVOKING → REVOKED`, and `UNKNOWN` (dispatched-but-unconfirmed, resolved by
+sync in either direction). An assignment is `ACTIVE` only after the agent's
+acknowledgement or a sync promotion — never because a job was queued.
+
+### M3.3 — Gateway agent (`gateway-agent/`)
+
+Separate stdlib-only Node package (no dependencies to install):
+
+- `src/controlPlane.js` — signed client (signs the exact bytes sent).
+- `src/services/wireguard.service.js` — `MockWireGuard` (local tests) and
+  `SystemWireGuard` (real `wg` via `execFile` argv arrays, no shell).
+- `src/services/peer.service.js` — envelope validation (own gateway,
+  unexpired, exact payload keys, own interface, /32) + idempotent apply.
+- `src/services/sync.service.js`, `src/services/health.service.js` —
+  actual-peer reporting and heartbeat with real local metrics.
+- `src/index.js` — register-with-retry, heartbeat/sync/pull loops; ack loss
+  is safe (server requeues; re-apply is idempotent).
+
+### M3.4 — Connection + revocation integration
+
+- `POST /connections/connect` (agent mode, default): M2 device/key checks →
+  reuse existing non-terminal assignment or select an eligible gateway
+  (active + WG key + active credential + fresh heartbeat) → allocate unique
+  pool address → queue `PROVISION_PEER` → **wait for ack** → only then
+  persist session `active` and return config. Failures are descriptive
+  (`502 GATEWAY_PROVISIONING_FAILED`, `503 PROVISIONING_TIMEOUT`,
+  `503 GATEWAY_AGENT_UNAVAILABLE`); address slots are released on failure
+  and retained for reconciliation on timeout.
+- `GATEWAY_PROVISIONING_MODE=template` restores legacy behaviour explicitly
+  (session stays `pending`, `provision.status = NOT_PROVISIONED`).
+- Device revocation queues `REVOKE_PEER` in the same transaction;
+  offline gateways retain `REVOKING` and the sweep keeps a fresh revoke
+  operation queued until the agent confirms. Revoked devices were already
+  blocked from connecting by M2 checks.
+
+### M3.5 — Reconciliation, retries, tests (see below)
+
+### M3.6 — Real deployment instructions (prepared, not executed)
+
+`gateway-agent/README.md` + `nexora-gateway-agent.service.example`:
+manual Ubuntu VPS procedure (wg0, forwarding/NAT/firewall, least-privilege
+`wg set` execution, systemd, credential issuance/rotation, verification
+steps). Nothing was provisioned automatically.
+
+---
+
+## Database
+
+Migration `backend/migrations/0008_gateway_agent.sql` (additive, MySQL):
+
+- `vpn_servers` += `wg_interface`, `address_pool_cidr`, `agent_version`,
+  `agent_status`, `last_agent_seen_at`
+- `gateway_agent_credentials` (hash-only credentials, rotation = multiple
+  may be active, revoke individually)
+- `gateway_peer_assignments` with generated unique slots
+  `server_id:tunnel_address` and `server_id:public_key` over non-terminal
+  states (DB-level duplicate prevention)
+- `gateway_operations`, `gateway_sync_runs`,
+  `gateway_agent_heartbeats`, `gateway_request_nonces`
+
+**Deploy step:** `cd backend && npm run migrate` (existing deployments
+without the agent should temporarily set `GATEWAY_PROVISIONING_MODE=template`
+until a gateway agent is online, or connects will correctly return
+`503 GATEWAY_AGENT_UNAVAILABLE`).
+
+## API changes (additive)
+
+- Agent: `/api/v1/gateway-agent/v1/*` (HMAC, not user JWT)
+- Admin: `POST/GET /api/v1/admin/gateways/:serverId/credentials`,
+  `POST .../credentials/:credentialId/revoke`,
+  `GET /api/v1/admin/gateways/:serverId/{assignments,operations}`
+- `POST /connections/connect`: response gains `provision` object; in agent
+  mode `session.status` is `active` only after confirmed provisioning
+  (previously `pending`). Error codes added per contract §9.
+
+## Tests actually run
+
+- `npm --prefix backend test` — **15/15 pass** (4 M2 device/PoP + 11 gateway:
+  signing/tamper/timestamp window, agent-client↔backend-verifier interop,
+  CIDR/pool candidate rules, payload validation incl. private-key rejection,
+  reconciliation branches, timeout decisions incl. revoke-exhaustion safety,
+  eligibility freshness, assignment waiting/timeout).
+- `npm --prefix gateway-agent test` — **9/9 pass** (fixed signing test
+  vector computed independently, mock provision/revoke idempotency, envelope
+  rejection matrix incl. private-key fields, driver-failure → FAILED ack,
+  system-driver argv shape + dump parsing, heartbeat, client signs exact
+  bytes).
+- Mocked round-trip over real HTTP (express + real agent client +
+  `MockWireGuard`, in-memory fake pool): register → heartbeat → pull
+  `PROVISION_PEER` → apply → ack `ACTIVE` → duplicate ack idempotent →
+  sync clean → peer deleted on gateway → sync queues repair → repair acked
+  `ACTIVE` → revoke pull/apply/ack `REVOKED` → replayed signed request
+  `401 REPLAY_DETECTED` → wrong secret `401` → foreign-operation ack `403`.
+  This caught and fixed a real bug: sync passed snake_case DB rows to the
+  camelCase planner (every ACTIVE peer would have looked missing).
+- `node --check` on all touched backend/agent files; migration splitter
+  verified against `0001`/`0008` (7 statements, first statement preserved).
+- Live boot check: server starts (`[gateway-job] provisioning sweep …`),
+  `GET /health` returns ok, unauthenticated agent heartbeat returns
+  `401 GATEWAY_UNAUTHENTICATED`. This caught pre-existing boot blockers in
+  the M5–M7 stub routes (server could not start at all on `master` before
+  M3): `network.routes.js` imported non-existent exports and used
+  `router.status`, `datasense.routes.js` used unimported `z`,
+  `geoshift.routes.js` used a missing schema import and CommonJS `require`
+  in ESM. Fixed minimally and honestly (network recommendations now come
+  from real gateway inventory; datasense forecast derives only from
+  recorded usage). The underlying M5–M7 stub services remain stubs.
+
+## Limitations / not yet verified
+
+- **No live MySQL was available in this environment**, so migrations 0001–0008
+  and the SQL paths were not executed against a real database; the fake-pool
+  round-trip covers logic and HTTP wiring, and `node --check` covers syntax.
+  First deployment must run `npm run migrate` and watch for generated-column
+  or `ADD COLUMN IF NOT EXISTS` dialect issues on the target MySQL 8.
+- No real gateway/Android validation (by design): `MOCK_WG` and the
+  in-memory round-trip prove the contract, not a tunnel.
+- Jobs: the sweep interval is fixed-process (in-memory timer). Horizontal
+  scaling of the control plane still needs the carried-forward items:
+  Redis-backed registration nonces (agent nonces are already DB-backed),
+  plus Android Keystore private-key storage before production.
+- `capacity_score` remains a selection score (existing semantics); hard
+  capacity is the gateway address pool size.
+- Disconnect deliberately keeps the peer provisioned for fast reconnect;
+  removal happens on device revocation/replacement/reconciliation.
+
+## Next step
+
+Provision ONE real WireGuard gateway (KE first per roadmap), run the agent
+with `MOCK_WG=false` per `gateway-agent/README.md`, and validate the full
+journey on a physical Android device: register → connect (provisioned) →
+traffic via gateway → disconnect/reconnect → revoke → peer removed.

@@ -49,14 +49,16 @@ export async function getRecommendedServer(mode, region) {
   };
   const policy = modePolicy[mode] || modePolicy.everyday;
   const params = [policy.minCapacity];
-  let where = `WHERE sl.active = TRUE AND s.status = 'active' AND s.capacity_score >= $1`;
-  if (region) { params.push(region); where += ` AND sl.country_code = $${params.length}`; }
+  let where = `WHERE sl.active = TRUE AND s.status = 'active' AND s.capacity_score >= ?`;
+  if (region) { params.push(region); where += ` AND sl.country_code = ?`; }
+  // s.* so pre-0008 databases (without agent columns) still return a row;
+  // agent fields then default in the mapping below.
   const q = `
-    SELECT s.id, s.location_id, sl.country_code, sl.country_name, sl.city, s.hostname, s.public_ip, s.wg_port, s.status, s.capacity_score, s.wg_public_key
+    SELECT s.*, sl.country_name, sl.city
     FROM vpn_servers s
     JOIN vpn_server_locations sl ON s.location_id = sl.id
     ${where}
-    ORDER BY s.capacity_score DESC, RANDOM() LIMIT 1`;
+    ORDER BY s.capacity_score DESC, RAND() LIMIT 1`;
   const [rows] = await pool.query(q, params);
   const row = rows[0];
   if (!row) return null;
@@ -64,6 +66,11 @@ export async function getRecommendedServer(mode, region) {
     id: row.id, name: `${row.country_code}-${row.city}`, hostname: row.hostname,
     publicIp: row.public_ip, wgPort: row.wg_port, status: row.status, capacityScore: row.capacity_score,
     wgPublicKey: row.wg_public_key || null, countryCode: row.country_code, city: row.city,
+    wgInterface: row.wg_interface || 'wg0',
+    addressPoolCidr: row.address_pool_cidr || '10.66.0.0/24',
+    agentVersion: row.agent_version || null,
+    agentStatus: row.agent_status || 'unknown',
+    lastAgentSeenAt: row.last_agent_seen_at || null,
   };
 }
 

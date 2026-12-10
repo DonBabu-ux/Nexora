@@ -2,13 +2,13 @@ import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { asyncHandler } from '../middleware/errors.js';
 import { parseBody } from '../utils/validate.js';
-import { getNetworkStatus, getNetworkRecommendations, setConnectionPreferences } from '../services/network.service.js';
+import { getNetworkStatus, getNetworkRecommendations, updateNetworkPreferences, networkPreferencesSchema } from '../services/network.service.js';
 import { requireAuth } from '../middleware/auth.js';
 
 const router = Router();
 const netLimiter = rateLimit({ windowMs: 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false });
 
-router.status('/status', requireAuth, netLimiter, asyncHandler(async (req, res) => {
+router.get('/status', requireAuth, netLimiter, asyncHandler(async (req, res) => {
   const status = await getNetworkStatus();
   res.json(status);
 }));
@@ -21,7 +21,7 @@ router.get('/recommendations', requireAuth, netLimiter, asyncHandler(async (req,
 
 router.post('/preferences', requireAuth, netLimiter, asyncHandler(async (req, res) => {
   const preferences = parseBody(networkPreferencesSchema, req);
-  const result = await setConnectionPreferences(preferences);
+  const result = await updateNetworkPreferences(req.auth.userId, preferences);
   res.json({ result });
 }));
 

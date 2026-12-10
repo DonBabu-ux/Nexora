@@ -1,0 +1,14 @@
+{
+  "name": "nexora-gateway-agent",
+  "version": "1.0.0",
+  "private": true,
+  "description": "NEXORA gateway agent: pulls signed WireGuard peer operations from the control plane and applies them locally. See docs/GATEWAY_AGENT_CONTRACT.md.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test tests/agent.test.js"
+  }
+}
