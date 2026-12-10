@@ -120,9 +120,13 @@ async function insertOperation(conn, {serverId, assignmentId, type, payload}) {
 }
 
 async function insertAssignmentWithProvision(conn, {userId, deviceId, publicKey, server}) {
+  // Optimistic scan WITHOUT FOR UPDATE: locking the server's assignment
+  // index range here gap-locks concurrent allocations into deadlocks.
+  // Correctness comes from the generated unique address/key slots plus the
+  // caller's bounded retry on ER_DUP_ENTRY/deadlock (createProvisionRequest).
   const usedRows = await conn.query(
     `SELECT tunnel_address FROM gateway_peer_assignments
-     WHERE server_id = ? AND status IN (${NON_TERMINAL.map(() => '?').join(',')}) FOR UPDATE`,
+     WHERE server_id = ? AND status IN (${NON_TERMINAL.map(() => '?').join(',')})`,
     [server.id, ...NON_TERMINAL],
   );
   const used = new Set((usedRows[0] || []).map((r) => String(r.tunnel_address).replace(/\/32$/, '')));
@@ -135,13 +139,18 @@ async function insertAssignmentWithProvision(conn, {userId, deviceId, publicKey,
     {addressPoolCidr: server.addressPoolCidr || '10.66.0.0/24', wgInterface: server.wgInterface || 'wg0'},
   );
   const assignmentId = newId();
+  // Assignment must exist before its operation (FK gateway_operations.assignment_id).
+  await conn.query(
+    `INSERT INTO gateway_peer_assignments (id, user_id, device_id, server_id, public_key, tunnel_address, status, operation_id)
+     VALUES (?, ?, ?, ?, ?, ?, 'PENDING', NULL)`,
+    [assignmentId, userId, deviceId, server.id, publicKey, payload.tunnelAddress],
+  );
   const operationId = await insertOperation(conn, {
     serverId: server.id, assignmentId, type: 'PROVISION_PEER', payload,
   });
   await conn.query(
-    `INSERT INTO gateway_peer_assignments (id, user_id, device_id, server_id, public_key, tunnel_address, status, operation_id)
-     VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?)`,
-    [assignmentId, userId, deviceId, server.id, publicKey, payload.tunnelAddress, operationId],
+    'UPDATE gateway_peer_assignments SET operation_id = ? WHERE id = ?',
+    [operationId, assignmentId],
   );
   return {
     assignment: {
@@ -241,13 +250,15 @@ export async function queueRevocationsForDevice(conn, {deviceId}) {
 
 /**
  * Creates (or reuses) the non-terminal assignment for a device on `server`
- * and queues PROVISION_PEER. Retries once on the generated-unique-slot race.
- * Returns {assignment, reused}.
+ * and queues PROVISION_PEER. Retries with backoff on generated-unique-slot
+ * races and InnoDB deadlocks/lock-wait timeouts (validated concurrently
+ * against real MySQL in M3.7). Returns {assignment, reused}.
  */
+const RETRYABLE_CODES = new Set(['ER_DUP_ENTRY', 'ER_LOCK_DEADLOCK', 'ER_LOCK_WAIT_TIMEOUT']);
 export async function createProvisionRequest({userId, deviceId, publicKey, server}, poolOverride) {
   const pool = poolOf(poolOverride);
   let lastErr;
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 4; attempt++) {
     const conn = await pool.getConnection();
     try {
       await conn.beginTransaction();
@@ -265,7 +276,10 @@ export async function createProvisionRequest({userId, deviceId, publicKey, serve
     } catch (e) {
       await conn.rollback().catch(() => {});
       lastErr = e;
-      if (e && e.code === 'ER_DUP_ENTRY' && attempt === 0) continue;
+      if (e && RETRYABLE_CODES.has(e.code) && attempt < 3) {
+        await new Promise((r) => setTimeout(r, 25 * (attempt + 1)));
+        continue;
+      }
       throw e;
     } finally {
       conn.release();

@@ -98,6 +98,21 @@ export async function registerDevice({ userId, body }) {
       err.status = 409; err.code = sameUser ? 'DEVICE_ALREADY_REGISTERED' : 'DEVICE_KEY_IN_USE'; throw err;
     }
 
+    // Tombstone: a WireGuard public key whose device was revoked must not
+    // be re-registered (that would resurrect a revoked device identity
+    // after a fresh login). Recovery is a fresh local identity (new
+    // keypair) via Profile > Reset local device identity.
+    const [revokedKey] = await conn.query(
+      `SELECT 1 AS ok FROM device_public_keys k
+       JOIN vpn_devices d ON d.id = k.device_id
+       WHERE k.public_key = ? AND d.status = 'revoked' LIMIT 1`,
+      [body.publicKey],
+    );
+    if (revokedKey.length) {
+      const err = new Error('This WireGuard key belonged to a revoked device and cannot be re-registered. Reset the local device identity to generate a new keypair.');
+      err.status = 409; err.code = 'DEVICE_KEY_REVOKED'; throw err;
+    }
+
     const deviceId = newId();
     const keyId = newId();
     await conn.query(

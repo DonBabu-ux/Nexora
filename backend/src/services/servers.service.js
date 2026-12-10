@@ -39,7 +39,7 @@ export async function listServerLocations() {
   }));
 }
 
-export async function getRecommendedServer(mode, region) {
+export async function getRecommendedServer(mode, region, opts = {}) {
   const pool = getPool();
   const modePolicy = {
     everyday: { minCapacity: 70 },
@@ -51,6 +51,20 @@ export async function getRecommendedServer(mode, region) {
   const params = [policy.minCapacity];
   let where = `WHERE sl.active = TRUE AND s.status = 'active' AND s.capacity_score >= ?`;
   if (region) { params.push(region); where += ` AND sl.country_code = ?`; }
+  if (opts.agentEligible) {
+    // Agent mode: only gateways that can actually confirm provisioning are
+    // selectable — fresh agent heartbeat, WireGuard key configured, and an
+    // active agent credential. (Requires migration 0008 columns.)
+    const maxAgeSeconds = Number(opts.heartbeatMaxAgeSeconds) || 120;
+    params.push(maxAgeSeconds);
+    where += ` AND s.wg_public_key IS NOT NULL
+      AND s.last_agent_seen_at IS NOT NULL
+      AND s.last_agent_seen_at >= DATE_SUB(NOW(), INTERVAL ? SECOND)
+      AND EXISTS (
+        SELECT 1 FROM gateway_agent_credentials c
+        WHERE c.server_id = s.id AND c.status = 'active' AND c.revoked_at IS NULL
+      )`;
+  }
   // s.* so pre-0008 databases (without agent columns) still return a row;
   // agent fields then default in the mapping below.
   const q = `

@@ -2,9 +2,11 @@
 -- No browsing/DNS/destination history. No secrets stored in plaintext.
 
 ALTER TABLE vpn_users
-  ADD COLUMN IF NOT EXISTS role ENUM('user','support','operator','admin') NOT NULL DEFAULT 'user' AFTER plan_tier,
-  ADD COLUMN IF NOT EXISTS plan_expires_at TIMESTAMP NULL AFTER role,
-  ADD COLUMN IF NOT EXISTS billing_status ENUM('none','pending','active','past_due','canceled') NOT NULL DEFAULT 'none' AFTER plan_expires_at;
+  ADD COLUMN role ENUM('user','support','operator','admin') NOT NULL DEFAULT 'user' AFTER plan_tier;
+ALTER TABLE vpn_users
+  ADD COLUMN plan_expires_at TIMESTAMP NULL AFTER role;
+ALTER TABLE vpn_users
+  ADD COLUMN billing_status ENUM('none','pending','active','past_due','canceled') NOT NULL DEFAULT 'none' AFTER plan_expires_at;
 
 CREATE TABLE IF NOT EXISTS billing_customers (
   id CHAR(26) NOT NULL PRIMARY KEY,

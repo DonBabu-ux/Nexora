@@ -5,7 +5,7 @@
 -- (Assumes 0001_init.sql already has vpn_server_locations; this adds indexes and a few columns)
 
 -- 2. vpn_server_health refinement (add columns if needed) --
-ALTER TABLE vpn_server_health ADD COLUMN IF NOT EXISTS last_heartbeat_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE vpn_server_health ADD COLUMN last_heartbeat_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;
 
 -- 3. gateway_assignments table (multi-hop entry/exit tracking) --
 CREATE TABLE IF NOT EXISTS gateway_assignments (
@@ -21,10 +21,10 @@ CREATE TABLE IF NOT EXISTS gateway_assignments (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- 4. Indexes for gateway assignments
-CREATE INDEX IF NOT EXISTS idx_ga_device ON gateway_assignments(device_id);
-CREATE INDEX IF NOT EXISTS idx_ga_entry ON gateway_assignments(entry_server_id);
-CREATE INDEX IF NOT EXISTS idx_ga_exit ON gateway_assignments(exit_server_id);
-CREATE INDEX IF NOT EXISTS idx_ga_ended ON gateway_assignments(ended_at);
+CREATE INDEX idx_ga_device ON gateway_assignments(device_id);
+CREATE INDEX idx_ga_entry ON gateway_assignments(entry_server_id);
+CREATE INDEX idx_ga_exit ON gateway_assignments(exit_server_id);
+CREATE INDEX idx_ga_ended ON gateway_assignments(ended_at);
 
 -- 5. rotation_policies table (user-configured IP rotation settings) --
 CREATE TABLE IF NOT EXISTS rotation_policies (
@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS rotation_policies (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- 6. Index for rotation policies
-CREATE INDEX IF NOT EXISTS idx_rp_user ON rotation_policies(user_id);
+CREATE INDEX idx_rp_user ON rotation_policies(user_id);
 
 -- 7. network_preferences table (per-device connection preferences) --
 CREATE TABLE IF NOT EXISTS network_preferences (
@@ -58,9 +58,9 @@ CREATE TABLE IF NOT EXISTS network_preferences (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- 7. Indexes for network preferences
-CREATE INDEX IF NOT EXISTS idx_np_user ON network_preferences(user_id);
-CREATE INDEX IF NOT EXISTS idx_np_device ON network_preferences(device_id);
-CREATE INDEX IF NOT EXISTS idx_np_country ON network_preferences(preferred_country);
+CREATE INDEX idx_np_user ON network_preferences(user_id);
+CREATE INDEX idx_np_device ON network_preferences(device_id);
+CREATE INDEX idx_np_country ON network_preferences(preferred_country);
 
 -- 8. Update vpn_servers to add capacity_score default if missing --
 ALTER TABLE vpn_servers MODIFY capacity_score INT NOT NULL DEFAULT 100;

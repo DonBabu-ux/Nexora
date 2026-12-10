@@ -138,9 +138,12 @@ async function resolveViaAgent({userId, body}) {
     // FAILED/REVOKED: slot released; fall through to a fresh allocation.
   }
 
-  const server = await getRecommendedServer(body.mode, body.region);
+  const server = await getRecommendedServer(body.mode, body.region, {
+    agentEligible: true,
+    heartbeatMaxAgeSeconds: env.gateway.heartbeatMaxAgeSeconds,
+  });
   if (!server) {
-    throw fail(503, 'NO_GATEWAY_AVAILABLE', 'No active gateway available. Configure a gateway server first.');
+    throw fail(503, 'GATEWAY_AGENT_UNAVAILABLE', 'No gateway with a confirmed-online agent is available. Configure/online a gateway agent first.');
   }
   if (!server.wgPublicKey) {
     throw fail(503, 'GATEWAY_NOT_CONFIGURED', 'Gateway is missing WireGuard public key configuration');

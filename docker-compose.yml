@@ -4,7 +4,10 @@
 
 services:
   db:
-    image: mysql:8.4
+    # Pinned to the 8.0 line validated in M3.7 (8.4 removed the
+    # mysql_native_password auth plugin the plaintext internal network uses;
+    # moving to 8.4 requires TLS to MySQL first — see docs/DEPLOY_MYSQL.md).
+    image: mysql:8.0
     restart: unless-stopped
     environment:
       MYSQL_DATABASE: ${DB_NAME:-nexora}

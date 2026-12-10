@@ -77,3 +77,21 @@ Do not do this from the app/API; it is a one-time operator procedure per VPS.
 
 The agent survives restarts: on boot it re-registers, reports actual peers
 via sync, and the control plane re-queues anything missing or extraneous.
+
+## Operations notes (M3.7)
+
+- **Env file:** `.env` holds `GATEWAY_SECRET` — file mode `0600` owned by the
+  agent user (or `0640` root:agent for the systemd `EnvironmentFile` pattern).
+  Never commit it, never paste it into tickets/logs.
+- **Firewall:** the agent needs **no inbound ports**. Allow outbound
+  TCP/443 to the control plane (plus DNS/NTP/OS updates). WireGuard itself
+  needs inbound UDP/51820.
+- **Logs:** the agent logs to stdout/journald only (operation ids, types,
+  results — never secrets, signatures, or peer payloads). Journald rotation
+  is built in; cap it with `SystemMaxUse=200M` under
+  `/etc/systemd/journald.conf.d/nexora.conf` if the host is small. If you
+  redirect stdout to a file instead, add a logrotate stanza
+  (`daily, rotate 7, compress, missingok`).
+- **Restart behaviour:** safe at any point. A pulled-but-unacked operation
+  times out server-side and is re-queued; re-applying is idempotent, and
+  the startup sync reconciles actual `wg0` peers with desired state.

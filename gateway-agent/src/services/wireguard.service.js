@@ -47,8 +47,20 @@ export class MockWireGuard {
  * interface (e.g. membership of the wireguard group / a scoped sudoers rule
  * for exactly `wg set wg0 peer ...`, run as a dedicated user). See README.
  */
+const WG_KEY_RE = /^[A-Za-z0-9+/]{43}=$/;
+const WG_INTERFACE_RE = /^[A-Za-z0-9_.-]{1,15}$/;
+const TUNNEL_32_RE = /^\d{1,3}(\.\d{1,3}){3}\/32$/;
+
+function assertPeerArgs({publicKey, tunnelAddress} = {}) {
+  if (!WG_KEY_RE.test(publicKey || '')) throw new Error('invalid WireGuard public key');
+  if (tunnelAddress !== undefined && !TUNNEL_32_RE.test(tunnelAddress)) {
+    throw new Error('tunnelAddress must be a single IPv4 /32');
+  }
+}
+
 export class SystemWireGuard {
   constructor({wgInterface = 'wg0', run = null} = {}) {
+    if (!WG_INTERFACE_RE.test(wgInterface)) throw new Error(`invalid WireGuard interface name: ${wgInterface}`);
     this.wgInterface = wgInterface;
     this.run = run || (async (cmd, args) => {
       const {stdout} = await execFileAsync(cmd, args, {timeout: 15000, maxBuffer: 1024 * 1024});
@@ -57,11 +69,13 @@ export class SystemWireGuard {
   }
 
   async provision({publicKey, tunnelAddress}) {
+    assertPeerArgs({publicKey, tunnelAddress});
     await this.run('wg', ['set', this.wgInterface, 'peer', publicKey, 'allowed-ips', tunnelAddress]);
     return {applied: true};
   }
 
   async revoke({publicKey}) {
+    assertPeerArgs({publicKey});
     await this.run('wg', ['set', this.wgInterface, 'peer', publicKey, 'remove']);
     return {applied: true};
   }

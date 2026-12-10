@@ -4,11 +4,15 @@
 -- Never stores any WireGuard private key (client or gateway).
 
 ALTER TABLE vpn_servers
-  ADD COLUMN IF NOT EXISTS wg_interface VARCHAR(32) NOT NULL DEFAULT 'wg0',
-  ADD COLUMN IF NOT EXISTS address_pool_cidr VARCHAR(64) NOT NULL DEFAULT '10.66.0.0/24',
-  ADD COLUMN IF NOT EXISTS agent_version VARCHAR(64) NULL,
-  ADD COLUMN IF NOT EXISTS agent_status ENUM('unknown','online','offline') NOT NULL DEFAULT 'unknown',
-  ADD COLUMN IF NOT EXISTS last_agent_seen_at TIMESTAMP NULL;
+  ADD COLUMN wg_interface VARCHAR(32) NOT NULL DEFAULT 'wg0';
+ALTER TABLE vpn_servers
+  ADD COLUMN address_pool_cidr VARCHAR(64) NOT NULL DEFAULT '10.66.0.0/24';
+ALTER TABLE vpn_servers
+  ADD COLUMN agent_version VARCHAR(64) NULL;
+ALTER TABLE vpn_servers
+  ADD COLUMN agent_status ENUM('unknown','online','offline') NOT NULL DEFAULT 'unknown';
+ALTER TABLE vpn_servers
+  ADD COLUMN last_agent_seen_at TIMESTAMP NULL;
 
 CREATE TABLE IF NOT EXISTS gateway_agent_credentials (
   id CHAR(26) NOT NULL PRIMARY KEY,

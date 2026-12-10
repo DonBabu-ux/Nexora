@@ -60,7 +60,6 @@ open class NexoraVpnService : VpnService() {
     private var backend: GoBackend? = null
     private var tunnel: Tunnel? = null
 
-    private var wgPrivateKey: String? = null
     private var wgListenPort: Int = 51820
     private var connectTimeMs: Long = 0
 
@@ -81,14 +80,9 @@ open class NexoraVpnService : VpnService() {
         Log.d("NexoraVpn", "State: $old -> $newState")
     }
 
-    open fun initVpn() {
-        // Private key must be generated/stored on-device. This scaffold keeps it in-memory.
-        // Production: Android Keystore-backed key material.
-        if (wgPrivateKey == null) {
-            wgPrivateKey = generateWgPrivateKey()
-            Log.i("NexoraVpn", "initVpn: key material prepared on-device (not transmitted)")
-        }
-    }
+    // NOTE: the WireGuard private key comes from the on-device identity
+    // (features/devices/deviceRegistration) inserted into the config template
+    // by JS. This service never generates or handles key material itself.
 
     open fun connectVpn(configWg: String, callback: (Boolean, String?) -> Unit) {
         synchronized(this) {
@@ -106,7 +100,6 @@ open class NexoraVpnService : VpnService() {
             return
         }
 
-        initVpn()
         notifyStateChange(State.Connecting)
         isRunning.set(true)
         reconnectAttempts.set(0)
@@ -129,6 +122,8 @@ open class NexoraVpnService : VpnService() {
                 callback(true, null)
             } catch (e: Exception) {
                 Log.e("NexoraVpn", "connectVpn error", e)
+                runCatching { tunnel?.let { backend?.setState(it, Tunnel.State.DOWN, null) } }
+                tunnel = null
                 isRunning.set(false)
                 notifyStateChange(State.Error(e.message ?: "Tunnel error"))
                 callback(false, e.message ?: "Tunnel error")
@@ -138,6 +133,11 @@ open class NexoraVpnService : VpnService() {
 
     open fun disconnectVpn() {
         isRunning.set(false)
+        // Actually tear the GoBackend tunnel down. Closing vpnInterface alone
+        // does nothing on the GoBackend path (the interface is managed by
+        // GoBackend, vpnInterface is never assigned there).
+        runCatching { tunnel?.let { backend?.setState(it, Tunnel.State.DOWN, null) } }
+        tunnel = null
         runCatching { vpnInterface?.close() }
         vpnInterface = null
         stopForegroundServiceNotification()
@@ -153,13 +153,6 @@ open class NexoraVpnService : VpnService() {
     open fun revokeDevice() {
         Log.i("NexoraVpn", "Device revoked; tearing down tunnel")
         disconnectVpn()
-    }
-
-    private fun generateWgPrivateKey(): String {
-        val random = java.security.SecureRandom()
-        val bytes = ByteArray(32)
-        random.nextBytes(bytes)
-        return bytes.joinToString("") { "%02x".format(it) }
     }
 
     private fun startForegroundServiceNotification() {

@@ -1,7 +1,16 @@
 # NEXORA M8 Deployment (MySQL + Render/VPS)
 
 ## 1) MySQL database
-1. Provision MySQL 8 (managed or VPS). Create database/user.
+1. Provision **MySQL 8.0** (managed or VPS; validated on 8.0.46 in M3.7).
+   Create database/user.
+   - Auth plugin note: MySQL 8.0 defaults to `caching_sha2_password`. Over a
+     plaintext connection the Node driver cannot retrieve the RSA key, so
+     either (a) use TLS to MySQL, or (b) create the app user with
+     `IDENTIFIED WITH mysql_native_password`, or (c) set
+     `allowPublicKeyRetrieval` in the driver (accepts MITM risk on that hop —
+     avoid outside trusted docker/VPC networks). MySQL 8.4 removed
+     `mysql_native_password`: do not upgrade the compose image to 8.4 until
+     TLS-to-MySQL is implemented (compose pins `mysql:8.0` intentionally).
 2. Set backend env: `DB_HOST`, `DB_PORT=3306`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`.
 3. Run migrations from the backend:
    ```bash
@@ -9,7 +18,15 @@
    npm install
    npm run migrate
    ```
-   Migrations are in `backend/migrations/` (MySQL, single dialect).
+   Migrations are in `backend/migrations/` (MySQL 8 syntax, single dialect),
+   applied in filename order and recorded in `schema_migrations`.
+   - Re-running is safe (applied migrations are skipped; duplicate column/
+     index errors from a partially applied migration are tolerated).
+   - There are no down migrations: MySQL DDL auto-commits, so recovery is
+     forward-fix — fix the failing statement, re-run `npm run migrate`.
+   - Verified in M3.7 on MySQL 8.0.46: clean install, upgrade from an
+     M2-era (0001–0007) database with live rows, and partial-application
+     recovery all pass. See `M3_7_VALIDATION_REPORT.md`.
 
 ## 2) Backend env (production)
 Required:
@@ -36,8 +53,12 @@ Required:
 
 ## 5) End-to-end VPN (real)
 Control plane only provisions metadata/config. Real tunnel requires:
-- Linux WireGuard gateway(s) (KE/DE/US) with WG keys configured.
+- Linux WireGuard gateway(s) (KE first) with WG keys configured.
 - `vpn_servers` rows populated with `public_ip`, `wg_public_key`, `wg_port`, `status='active'`.
+- The gateway agent (`gateway-agent/`) running on each gateway with an active
+  credential — in `GATEWAY_PROVISIONING_MODE=agent` (default) the control
+  plane issues tunnel config only after the agent confirms peer provisioning.
+  See `docs/KE_FIRST_GATEWAY_CHECKLIST.md` and `docs/GATEWAY_AGENT_CONTRACT.md`.
 - Mobile app generates keypair on-device, calls `/api/v1/connections/connect` with its public key, inserts private key locally into config template, then starts Android VpnService.
 
 Do not route user tunnel traffic through this Node.js server.
