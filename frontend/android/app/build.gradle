@@ -3,8 +3,10 @@ apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "com.facebook.react"
 
 react {
-    /* Autolinking is automatic in RN 0.74 (com.facebook.react plugin);
-       autolinkLibrariesWithApp() is a 0.75+ API and does not exist here. */
+    /* React Native 0.74 reads its config from here. Library autolinking
+       (PackageList generation) is wired at the bottom of this file through
+       @react-native-community/cli-platform-android/native_modules.gradle,
+       which is the 0.74 API. autolinkLibrariesWithApp() is 0.75+ only. */
 }
 
 def enableProguardInReleaseBuilds = false
@@ -20,8 +22,8 @@ android {
         applicationId "com.nexora.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "0.1.0"
+        versionCode 2
+        versionName "0.1.3"
     }
     buildTypes {
         debug { }
@@ -45,3 +47,5 @@ dependencies {
     implementation 'com.google.android.material:material:1.12.0'
     implementation 'com.wireguard.android:tunnel:1.0.20230706'
 }
+
+apply from: file("../../node_modules/@react-native-community/cli-platform-android/native_modules.gradle"); applyNativeModulesAppBuildGradle(project)
