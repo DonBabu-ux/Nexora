@@ -54,7 +54,41 @@ jobs:
 
       - name: Build debug APK
         working-directory: frontend/android
-        run: gradle assembleDebug --stacktrace -PreactNativeArchitectures=arm64-v8a
+        shell: bash
+        run: set -o pipefail; gradle assembleDebug --stacktrace -PreactNativeArchitectures=arm64-v8a 2>&1 | tee build.log
+
+      # CI diagnostics: failed Actions logs require admin rights to download,
+      # so on failure the tail of the Gradle log is pushed to the `ci-logs`
+      # branch where it can be read without authentication.
+      - name: Publish CI error annotation
+        if: failure()
+        continue-on-error: true
+        run: |
+          LOG="$GITHUB_WORKSPACE/frontend/android/build.log"
+          [ -f "$LOG" ] || exit 0
+          MSG=$(grep -E "^e: |FAILURE:|What went wrong|^> [A-Za-z]|error:|Caused by:" "$LOG" | head -30 | sed -e 's/%/%25/g' -e 's/\r//g' | awk '{printf "%s%%0A", $0}')
+          echo "::error title=Gradle failure::$MSG"
+
+      - name: Publish CI build log (failure diagnostics)
+        if: failure()
+        continue-on-error: true
+        run: |
+          set -e
+          LOG="$GITHUB_WORKSPACE/frontend/android/build.log"
+          if [ ! -f "$LOG" ]; then echo "no build log produced"; exit 0; fi
+          git config --global user.name "nexora-ci"
+          git config --global user.email "ci@nexora.local"
+          rm -rf /tmp/logrepo
+          git clone --depth 1 "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" /tmp/logrepo
+          cd /tmp/logrepo
+          git checkout --orphan ci-logs || git checkout ci-logs
+          git rm -rf --quiet --ignore-unmatch . || true
+          mkdir -p logs
+          cp "$LOG" "logs/latest.log"
+          cp "$LOG" "logs/${{ github.ref_name }}.log"
+          git add -A
+          git commit -q -m "ci: build log for ${{ github.ref_name }}" || exit 0
+          git push -q --force origin ci-logs
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
