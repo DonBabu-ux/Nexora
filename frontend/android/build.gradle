@@ -1,9 +1,15 @@
 buildscript {
     ext {
-        buildToolsVersion = "34.0.0"
-        minSdkVersion = 26
-        compileSdkVersion = 34
-        targetSdkVersion = 34
+        // AGP 8.6.x + compileSdk 35 is required because a transitive dependency
+        // resolves androidx.core:core:1.16.0, which declares
+        // "requires Android Gradle plugin 8.6.0 or higher" and
+        // "requires compile against version 35 or later".
+        // Keeping the pair in sync avoids :app:checkDebugAarMetadata failures.
+        buildToolsVersion = "35.0.0"
+        minSdkVersion = 24
+        compileSdkVersion = 35
+        targetSdkVersion = 35
+        agpVersion = "8.6.0"
         ndkVersion = "26.1.10909125"
         kotlinVersion = "1.9.24"
     }
@@ -12,7 +18,7 @@ buildscript {
         mavenCentral()
     }
     dependencies {
-        classpath("com.android.tools.build:gradle:8.5.2")
+        classpath("com.android.tools.build:gradle:$agpVersion")
         classpath("com.facebook.react:react-native-gradle-plugin")
         classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion")
     }
