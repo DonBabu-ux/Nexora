@@ -17,14 +17,6 @@ android {
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
 
-    // Pin androidx.core to 1.13.1: it is the last release compatible with
-    // RN 0.74 / AGP 8.6.x / compileSdk 34, and avoids pulling core 1.16.0
-    // which demands AGP >= 8.6.0 + compileSdk 35 from transitive deps.
-    resolutionStrategy {
-        force 'androidx.core:core:1.13.1'
-        force 'androidx.core:core-ktx:1.13.1'
-    }
-
     namespace "com.nexora.app"
     defaultConfig {
         applicationId "com.nexora.app"
