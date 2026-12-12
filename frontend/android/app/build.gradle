@@ -12,10 +12,21 @@ react {
 def enableProguardInReleaseBuilds = false
 def jscFlavor = 'org.webkit:android-jsc:+'
 
+ext {
+    // Use AGP 8.6.x + compileSdk 35 to avoid
+    // androidx.core:core:1.16.0 requiring AGP >= 8.6.0.
+    // This is the officially supported combination for the dependency versions
+    // used in this project (react-native-svg 15.7.1, reanimated 3.15.5, etc.).
+    agpVersion = "8.6.0"
+    agpSdkVersion = 35
+    minSdkVersion = 24
+    targetSdkVersion = 35
+}
+
 android {
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
-    compileSdk rootProject.ext.compileSdkVersion
+    compileSdk rootProject.ext.agpSdkVersion
 
     // Pin androidx.core to 1.13.1 for AGP 8.5.2 / compileSdk 34;
     // prevents "checkDebugAarMetadata" failures about core-ktx:1.16.0
