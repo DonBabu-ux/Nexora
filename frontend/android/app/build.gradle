@@ -32,13 +32,11 @@ android {
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
         }
     }
-}
 
-configurations.all {
+    // Pin androidx.core to 1.13.1 for AGP 8.5.2 / compileSdk 34;
+    // prevents "checkDebugAarMetadata" failures about core-ktx:1.16.0
+    // requiring AGP >= 8.6.0 / compileSdk 35.
     resolutionStrategy {
-        // RN 0.74 + AGP 8.5.2 + compileSdk 34: some transitive deps resolve
-        // androidx.core 1.16.0 which requires AGP >= 8.6.0 and compileSdk 35.
-        // Pin to 1.13.1 (last version compatible with this toolchain).
         force 'androidx.core:core:1.13.1'
         force 'androidx.core:core-ktx:1.13.1'
     }
