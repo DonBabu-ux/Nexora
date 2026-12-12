@@ -12,20 +12,18 @@ react {
 def enableProguardInReleaseBuilds = false
 def jscFlavor = 'org.webkit:android-jsc:+'
 
-configurations.all {
-    resolutionStrategy {
-        // RN 0.74 + AGP 8.5.2 + compileSdk 34: some transitive deps resolve
-        // androidx.core 1.16.0 which requires AGP >= 8.6.0 and compileSdk 35.
-        // Pin to 1.13.1 (last version compatible with this toolchain).
-        force 'androidx.core:core:1.13.1'
-        force 'androidx.core:core-ktx:1.13.1'
-    }
-}
-
 android {
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
+
+    // Pin androidx.core to 1.13.1 for AGP 8.5.2 / compileSdk 34;
+    // prevents "checkDebugAarMetadata" failures about core-ktx:1.16.0
+    // requiring AGP >= 8.6.0 / compileSdk 35.
+    resolutionStrategy {
+        force 'androidx.core:core:1.13.1'
+        force 'androidx.core:core-ktx:1.13.1'
+    }
 
     namespace "com.nexora.app"
     defaultConfig {
@@ -41,6 +39,14 @@ android {
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
         }
+    }
+}
+
+configurations.all {
+    resolutionStrategy {
+        // fallback for any configs not covered by android { } block
+        force 'androidx.core:core:1.13.1'
+        force 'androidx.core:core-ktx:1.13.1'
     }
 }
 
