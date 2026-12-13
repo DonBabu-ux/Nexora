@@ -106,7 +106,12 @@ jobs:
 
       - name: Install mobile dependencies
         working-directory: frontend
-        run: npm install --legacy-peer-deps
+        run: npm ci --legacy-peer-deps
+
+      - name: Report native library versions
+        working-directory: frontend
+        run: |
+          node -e "for (const p of ['react-native','react-native-gesture-handler','react-native-screens','react-native-safe-area-context','react-native-reanimated','react-native-svg','react-native-mmkv','@react-native-async-storage/async-storage']) console.log(p, require('./node_modules/'+p+'/package.json').version)"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v3
