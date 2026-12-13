@@ -12,6 +12,17 @@ react {
 def enableProguardInReleaseBuilds = false
 def jscFlavor = 'org.webkit:android-jsc:+'
 
+// ABIs to package into the APK. Defaults to the `reactNativeArchitectures`
+// property from gradle.properties and can be overridden on the command line,
+// e.g. `-PreactNativeArchitectures=x86_64` for an emulator build.
+// The React Native Gradle plugin only applies these filters for the New
+// Architecture, so they are applied explicitly here to keep the APK small.
+def packagedAbis() {
+    def value = project.findProperty("reactNativeArchitectures")
+    return value ? value.split(",").collect { it.trim() }.findAll { !it.isEmpty() }
+                 : ["armeabi-v7a", "arm64-v8a", "x86", "x86_64"]
+}
+
 android {
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
@@ -24,6 +35,9 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 3
         versionName "0.1.6"
+        ndk {
+            abiFilters.addAll(packagedAbis())
+        }
     }
     buildTypes {
         debug { }
