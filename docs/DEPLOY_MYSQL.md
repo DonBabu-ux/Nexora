@@ -48,8 +48,8 @@ Required:
 
 ## 4) Mobile app (React Native)
 - Set `frontend/src/lib/config.ts` -> `API_BASE_URL` to your deployed backend.
-- APK is built by GitHub Actions workflow `.github/workflows/android-build.yml` (artifact `NEXORA-debug-apk`).
-- Release APKs are also published on GitHub Releases by `.github/workflows/release-apk.yml` (tag `v*` or manual dispatch).
+- APK is built by the single GitHub Actions workflow `.github/workflows/build-release-apk.yml` (artifact `NEXORA-debug-apk`).
+- The same workflow publishes the newest APK to one rolling GitHub Release page: https://github.com/DonBabu-ux/Nexora/releases/tag/latest (asset `NEXORA-debug.apk`). Every push to `master`/`main` replaces that asset.
 
 ## 5) End-to-end VPN (real)
 Control plane only provisions metadata/config. Real tunnel requires:

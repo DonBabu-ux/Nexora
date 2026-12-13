@@ -54,8 +54,11 @@ Subscriptions are activated **only** after verified server-side Paystack confirm
 
 ## Android APK
 
-- CI artifact: GitHub Actions workflow builds a debug APK on push (`.github/workflows/android-build.yml`) -> download the `NEXORA-debug-apk` artifact from the Actions run.
-- Release page: tag a version (`v*`) or run `.github/workflows/release-apk.yml` manually; the APK is published on the GitHub Releases page for this repo.
+- **One CI workflow** builds and publishes the APK: `.github/workflows/build-release-apk.yml` ("Build & Release NEXORA APK"). It runs on every push to `master`/`main` (and on `v*` tags) and has three jobs: backend checks, gateway-agent tests, and the Android build.
+- **Release page (single, always current):** https://github.com/DonBabu-ux/Nexora/releases/tag/latest — asset `NEXORA-debug.apk` (debug-signed, arm64-v8a, minSdk 24 / targetSdk 35). Every successful push replaces that asset, so the page always holds the newest APK.
+- **Actions artifact:** the same run also uploads `NEXORA-debug-apk` (downloadable from the run page).
+- The APK is **debug-signed** and therefore not suitable for Play Store distribution; a release keystore + CI secrets are required for that (see `FINAL_COMPLETION_REPORT.md`).
+- Frontend native-library versions are pinned exactly in `frontend/package.json` with a committed `frontend/package-lock.json`; CI installs with `npm ci --legacy-peer-deps`. RN libraries must stay compatible with React Native 0.74.5.
 
 ## Security / privacy model
 

@@ -65,8 +65,7 @@ M8 implements the commercial/control-plane hardening layer for NEXORA: real Pays
 - Gradle project files added (`android/build.gradle`, `settings.gradle`, wrapper properties, app build/proguard/resources).
 - AndroidManifest includes VPN service/permissions and setup activity.
 - GitHub Actions:
-  - `.github/workflows/android-build.yml` builds debug APK artifact
-  - `.github/workflows/backend-ci.yml` runs backend syntax/migration checks
+  - `.github/workflows/build-release-apk.yml` ("Build & Release NEXORA APK") is the single CI workflow: backend checks + gateway-agent tests + Android debug build, publishing the rolling GitHub Release page (`releases/tag/latest`, asset `NEXORA-debug.apk`) and the `NEXORA-debug-apk` Actions artifact on every push to `master`/`main` (and on `v*` tags).
 
 ## Config (env)
 See `.env.example`. Required for billing: `PAYSTACK_SECRET_KEY`, `PAYSTACK_PUBLIC_KEY`, `PAYSTACK_WEBHOOK_SECRET`, `PAYSTACK_CURRENCY`, `PAYSTACK_CALLBACK_URL`.

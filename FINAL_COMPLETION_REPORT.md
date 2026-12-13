@@ -133,6 +133,7 @@ dev builds.
 | Backend integration (live HTTP + MySQL) | ad-hoc script, template mode | **ALL OK**: PoP register + DB-nonce lifecycle, usage aggregation/budget, cross-user 404s, network prefs, security mode/diagnostics (client CONNECTED claim ignored), server inventory + authz (403s), GeoShift DE↔KE, PrivateSphere CRUD, operator health |
 | Mocked gateway round-trip (M3/M3.7) | agent subprocess + fake pool / live DB | Register→provision→ack→sync-repair→revoke→replay/foreign rejection: **ALL OK** |
 | Android Kotlin compile | `kotlinc 1.9.24` vs android-34 + resolved AARs (Gradle resource tasks pass; AAPT2 exec blocked by arm64 host, §5) | **Exit 0** (23 deprecation warnings); full APK packaging gated on x86-64 CI |
+| Android APK packaging (x86-64 CI) | GitHub Actions run `49047600974`, job "Build Android APK and publish GitHub Release" | **BUILD SUCCESSFUL** — `assembleDebug` produced a signed `NEXORA-debug.apk` (50.7 MB, arm64-v8a, minSdk 24 / targetSdk 35, v2+v3 debug signature), uploaded as Actions artifact `NEXORA-debug-apk` and published as the release asset on `releases/tag/latest`; manifest/ABI/zip checks run on the downloaded asset |
 | Live WireGuard/Android traffic | — | **Not run — no VPS/device in this environment** |
 
 ---
@@ -142,11 +143,14 @@ dev builds.
 - TypeScript: ✅ `tsc --noEmit` exit 0 with real `node_modules`.
 - Gradle configure: ✅ after F-7 fixes — settings + RN included-build compile.
 - Gradle resource tasks: ✅ generate/merge/process resources and manifests
-  pass; `processDebugResources` then fails **only** on this arm64 host
-  because Google's AAPT2 binaries are x86-64 (verified ELF e_machine=62;
-  direct exec impossible; a qemu-user wrapper starts AAPT2 but the daemon
-  protocol hangs under emulation in proot). CI runners are x86-64, where
-  AAPT2 runs natively — packaging remains gated there, honestly unproven here.
+  pass; `processDebugResources` fails on this arm64 host only when Google's
+  x86-64 AAPT2 binary is executed directly (verified ELF e_machine=62).
+  Workaround used for local verification: run AAPT2 under
+  `qemu-x86_64-static` and point AGP at it with
+  `-Pandroid.aapt2FromMavenOverride=<wrapper>` — with that, local
+  `assembleDebug` reaches resource packaging and Kotlin compilation.
+  The shipped APK itself is produced by the x86-64 CI runner, where AAPT2
+  runs natively.
 - **Kotlin source compile: ✅ exit 0.** All 9 app Kotlin sources were compiled
   with `kotlinc 1.9.24` (the project's Kotlin version) against
   android-34 `android.jar` + the exact dependency AARs Gradle resolved
@@ -159,9 +163,19 @@ dev builds.
   (invalid `when` branch, Java ternary, `NetworkInfo.BSSID`, undefined
   `activateVpnIfPossible`, String/Int cost comparison). Remaining output:
   23 warnings, all deprecations in the WiFi scaffold.
-- CI (`.github/workflows/android-build.yml`, `backend-ci.yml`,
-  `release-apk.yml`) is the durable full-build gate on every push; the
-  x86-64 packaging result there is the remaining proof for the APK itself.
+- CI: a **single** workflow `.github/workflows/build-release-apk.yml`
+  ("Build & Release NEXORA APK") is the durable full-build gate on every
+  push to `master`/`main` (and on `v*` tags). It runs backend checks,
+  gateway-agent tests and the Android build, uploads the `NEXORA-debug-apk`
+  artifact and updates the rolling GitHub Release page
+  (`releases/tag/latest`). Latest verified x86-64 packaging run:
+  `49047600974` (success). Build fixes required to get there: AGP 8.6.0 +
+  compileSdk/build-tools 35 (root cause of the `androidx.core:core:1.16.0`
+  AAR-metadata failure), RN 0.74 autolinking wiring, exact pins for
+  `react-native-reanimated` 3.15.5, `react-native-svg` 15.7.1 and
+  `react-native-gesture-handler` 2.20.2 (2.24+ needs RN ≥ 0.75), plus a
+  committed `frontend/package-lock.json` so CI installs a deterministic
+  dependency tree.
 
 ## 6. Deployment readiness
 
