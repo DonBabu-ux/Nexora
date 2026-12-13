@@ -8,7 +8,7 @@ import {Card} from '../../components/cards/Card';
 import {Title, Body, H2} from '../../components/common/Text';
 import {Button} from '../../components/buttons/Button';
 import {useAuthStore} from '../../store/authStore';
-import {colors} from '../../theme';
+import {useTheme} from '../../theme/ThemeContext';
 
 type Gateway = {
   id: string; name: string; label?: string; countryCode: string; countryName: string; city: string;
@@ -25,6 +25,7 @@ type PrivateGateway = {
 };
 
 function Field({label, value, onChangeText, placeholder, keyboardType}: any) {
+  const colors = useTheme();
   return (
     <View style={{marginTop: 10}}>
       <Text style={{color: colors.textMuted, fontSize: 13, marginBottom: 6}}>{label}</Text>
@@ -43,6 +44,7 @@ function Field({label, value, onChangeText, placeholder, keyboardType}: any) {
 }
 
 export default function NetworkScreen() {
+  const colors = useTheme();
   const mode = useAuthStore((s) => s.mode);
   const isGuest = mode === 'guest';
   const [gateways, setGateways] = useState<Gateway[]>([]);
@@ -219,7 +221,7 @@ export default function NetworkScreen() {
                 backgroundColor: c === selectedCountry && !selectedGatewayId ? colors.accent : 'transparent',
                 borderWidth: 1, borderColor: c === selectedCountry && !selectedGatewayId ? colors.accent : colors.border,
               }}>
-              <Text style={{color: c === selectedCountry && !selectedGatewayId ? '#1A0A10' : colors.text, fontWeight: '700'}}>{c}</Text>
+              <Text style={{color: c === selectedCountry && !selectedGatewayId ? colors.onAccent : colors.text, fontWeight: '700'}}>{c}</Text>
             </TouchableOpacity>
           ))}
         </View>
@@ -257,7 +259,7 @@ export default function NetworkScreen() {
                     key={l.id}
                     onPress={() => setPgForm({...pgForm, locationId: l.id})}
                     style={{paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, marginRight: 8, marginBottom: 8, backgroundColor: pgForm.locationId === l.id ? colors.accent : 'transparent', borderWidth: 1, borderColor: pgForm.locationId === l.id ? colors.accent : colors.border}}>
-                    <Text style={{color: pgForm.locationId === l.id ? '#1A0A10' : colors.text, fontWeight: '600'}}>{l.country_name} — {l.city}</Text>
+                    <Text style={{color: pgForm.locationId === l.id ? colors.onAccent : colors.text, fontWeight: '600'}}>{l.country_name} — {l.city}</Text>
                   </TouchableOpacity>
                 ))}
               </View>

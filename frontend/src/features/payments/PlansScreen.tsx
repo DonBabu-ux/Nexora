@@ -7,11 +7,12 @@ import {Card} from '../../components/cards/Card';
 import {Title, Body} from '../../components/common/Text';
 import {Button} from '../../components/buttons/Button';
 import {useAuthStore} from '../../store/authStore';
-import {colors} from '../../theme';
+import {useTheme} from '../../theme/ThemeContext';
 
 type Plan = { code: string; name: string; currency: string; priceMinor: number; deviceLimit: number; active: boolean };
 
 export default function PlansScreen() {
+  const colors = useTheme();
   const mode = useAuthStore((s) => s.mode);
   const isGuest = mode === 'guest';
   const [plans, setPlans] = useState<Plan[]>([]);

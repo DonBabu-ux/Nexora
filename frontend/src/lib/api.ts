@@ -117,10 +117,48 @@ async function request<T = any>(path: string, {method = 'GET', body, auth = fals
   return parsed as T;
 }
 
+/**
+ * One-shot session refresh: on a 401 to an authenticated request, exchange
+ * the stored refresh token once (`POST /api/v1/auth/refresh`, rotating
+ * server-side), persist the new pair, and retry the original request once.
+ * Any refresh failure surfaces the original 401 — never a fake success and
+ * never a retry loop. Login/register requests (auth:false) are unaffected.
+ */
+async function tryRefreshSession(): Promise<boolean> {
+  const refreshToken = await storage.getRefresh().catch(() => null);
+  if (!refreshToken) return false;
+  try {
+    const res = await fetch(`${BASE_URL}/api/v1/auth/refresh`, {
+      method: 'POST',
+      headers: {Accept: 'application/json', 'Content-Type': 'application/json'},
+      body: JSON.stringify({refreshToken}),
+    });
+    const text = await res.text();
+    let data: any = null;
+    try { data = text ? JSON.parse(text) : null; } catch { data = null; }
+    if (!res.ok || !data?.accessToken) return false;
+    await storage.setSession({accessToken: data.accessToken, refreshToken: data.refreshToken});
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function requestWithRefresh<T = any>(path: string, opts: ReqOpts): Promise<T> {
+  try {
+    return await request<T>(path, opts);
+  } catch (e: any) {
+    if (!opts.auth || e?.status !== 401) throw e;
+    const refreshed = await tryRefreshSession();
+    if (!refreshed) throw e;
+    return request<T>(path, opts);
+  }
+}
+
 export const api = {
-  get: <T = any>(p: string, o: Omit<ReqOpts, 'method' | 'body'> = {}) => request<T>(p, {...o, method: 'GET'}),
-  post: <T = any>(p: string, b?: unknown, o: Omit<ReqOpts, 'method' | 'body'> = {}) => request<T>(p, {...o, method: 'POST', body: b}),
-  patch: <T = any>(p: string, b?: unknown, o: Omit<ReqOpts, 'method' | 'body'> = {}) => request<T>(p, {...o, method: 'PATCH', body: b}),
-  delete: <T = any>(p: string, o: Omit<ReqOpts, 'method' | 'body'> = {}) => request<T>(p, {...o, method: 'DELETE'}),
+  get: <T = any>(p: string, o: Omit<ReqOpts, 'method' | 'body'> = {}) => requestWithRefresh<T>(p, {...o, method: 'GET'}),
+  post: <T = any>(p: string, b?: unknown, o: Omit<ReqOpts, 'method' | 'body'> = {}) => requestWithRefresh<T>(p, {...o, method: 'POST', body: b}),
+  patch: <T = any>(p: string, b?: unknown, o: Omit<ReqOpts, 'method' | 'body'> = {}) => requestWithRefresh<T>(p, {...o, method: 'PATCH', body: b}),
+  delete: <T = any>(p: string, o: Omit<ReqOpts, 'method' | 'body'> = {}) => requestWithRefresh<T>(p, {...o, method: 'DELETE'}),
   baseUrl: BASE_URL,
 };

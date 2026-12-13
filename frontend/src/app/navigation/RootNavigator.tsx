@@ -3,8 +3,10 @@ import {NavigationContainer, DefaultTheme} from '@react-navigation/native';
 import {createNativeStackNavigator} from '@react-navigation/native-stack';
 import {createBottomTabNavigator} from '@react-navigation/bottom-tabs';
 import {ActivityIndicator, Text, View} from 'react-native';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {HomeIcon, NetworkIcon, ShieldIcon, ProfileIcon} from '../../components/ui/AppIcon';
 import {useAuthStore} from '../../store/authStore';
-import {colors} from '../../theme';
+import {useTheme} from '../../theme/ThemeContext';
 import WelcomeScreen from '../../features/authentication/WelcomeScreen';
 import LoginScreen from '../../features/authentication/LoginScreen';
 import SignupScreen from '../../features/authentication/SignupScreen';
@@ -22,52 +24,130 @@ const AuthStack = createNativeStackNavigator<AuthStackParamList>();
 const Tabs = createBottomTabNavigator<AppTabsParamList>();
 const Root = createNativeStackNavigator<RootStackParamList>();
 
-const navTheme = {
-  ...DefaultTheme,
-  colors: {...DefaultTheme.colors, background: colors.bg, card: colors.bgElevated, text: colors.text, border: colors.border, primary: colors.accent},
-};
-
 function TabLabel({label, focused}: {label: string; focused: boolean}) {
-  return <Text style={{color: focused ? colors.accent : colors.textMuted, fontSize: 12, fontWeight: focused ? '700' : '500'}}>{label}</Text>;
+  const colors = useTheme();
+  return (
+    <Text style={{color: focused ? colors.accent : colors.textMuted, fontSize: 11.5, fontWeight: focused ? '700' : '500', letterSpacing: 0.1}}>
+      {label}
+    </Text>
+  );
 }
 
 function AppTabs() {
+  const colors = useTheme();
+  const insets = useSafeAreaInsets();
   return (
     <Tabs.Navigator
       screenOptions={{
-        headerStyle: {backgroundColor: colors.bgElevated},
+        headerStyle: {backgroundColor: colors.header},
         headerTintColor: colors.text,
-        tabBarStyle: {backgroundColor: colors.bgElevated, borderTopColor: colors.border, height: 64, paddingBottom: 8, paddingTop: 8},
+        headerShadowVisible: false,
+        tabBarStyle: {
+          position: 'absolute',
+          left: 16,
+          right: 16,
+          bottom: Math.max(insets.bottom, 10) + 6,
+          height: 66,
+          borderRadius: 33,
+          backgroundColor: colors.surface,
+          borderWidth: 1,
+          borderTopWidth: 1,
+          borderColor: colors.border,
+          paddingBottom: 10,
+          paddingTop: 8,
+          shadowColor: '#000000',
+          shadowOpacity: colors.shadowOpacity,
+          shadowRadius: 20,
+          shadowOffset: {width: 0, height: 10},
+          elevation: 12,
+        },
         tabBarActiveTintColor: colors.accent,
         tabBarInactiveTintColor: colors.textMuted,
+        tabBarItemStyle: {borderRadius: 24},
       }}>
-      <Tabs.Screen name="HomeTab" component={HomeScreen} options={{title: 'Home', tabBarLabel: ({focused}) => <TabLabel label="Home" focused={focused} />}} />
-      <Tabs.Screen name="NetworkTab" component={NetworkScreen} options={{title: 'Network', tabBarLabel: ({focused}) => <TabLabel label="Network" focused={focused} />}} />
-      <Tabs.Screen name="SecurityTab" component={SecurityScreen} options={{title: 'Security', tabBarLabel: ({focused}) => <TabLabel label="Security" focused={focused} />}} />
-      <Tabs.Screen name="ProfileTab" component={ProfileScreen} options={{title: 'Profile', tabBarLabel: ({focused}) => <TabLabel label="Profile" focused={focused} />}} />
+      <Tabs.Screen
+        name="HomeTab"
+        component={HomeScreen}
+        options={{
+          title: 'Home',
+          tabBarIcon: ({color}) => <HomeIcon color={color} />,
+          tabBarLabel: ({focused}) => <TabLabel label="Home" focused={focused} />,
+        }}
+      />
+      <Tabs.Screen
+        name="NetworkTab"
+        component={NetworkScreen}
+        options={{
+          title: 'Network',
+          tabBarIcon: ({color}) => <NetworkIcon color={color} />,
+          tabBarLabel: ({focused}) => <TabLabel label="Network" focused={focused} />,
+        }}
+      />
+      <Tabs.Screen
+        name="SecurityTab"
+        component={SecurityScreen}
+        options={{
+          title: 'Security',
+          tabBarIcon: ({color}) => <ShieldIcon color={color} />,
+          tabBarLabel: ({focused}) => <TabLabel label="Security" focused={focused} />,
+        }}
+      />
+      <Tabs.Screen
+        name="ProfileTab"
+        component={ProfileScreen}
+        options={{
+          title: 'Profile',
+          tabBarIcon: ({color}) => <ProfileIcon color={color} />,
+          tabBarLabel: ({focused}) => <TabLabel label="Profile" focused={focused} />,
+        }}
+      />
     </Tabs.Navigator>
   );
 }
 
 export default function RootNavigator() {
+  const colors = useTheme();
   const {accessToken, mode, hydrated, hydrate} = useAuthStore();
   useEffect(() => { hydrate(); }, [hydrate]);
 
   if (!hydrated) {
-    return <View style={{flex:1,backgroundColor:colors.bg,alignItems:'center',justifyContent:'center'}}><ActivityIndicator color={colors.accent} /></View>;
+    return (
+      <View style={{flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center'}}>
+        <ActivityIndicator color={colors.accent} />
+      </View>
+    );
   }
 
   const signedIn = Boolean(accessToken) || mode === 'guest';
+  const navTheme = {
+    ...DefaultTheme,
+    colors: {
+      ...DefaultTheme.colors,
+      background: colors.bg,
+      card: colors.header,
+      text: colors.text,
+      border: colors.border,
+      primary: colors.accent,
+    },
+  };
 
   return (
     <NavigationContainer theme={navTheme}>
       {signedIn ? (
-        <Root.Navigator screenOptions={{headerStyle:{backgroundColor:colors.bgElevated}, headerTintColor: colors.text, contentStyle:{backgroundColor:colors.bg}}}>
+        <Root.Navigator
+          screenOptions={{
+            headerStyle: {backgroundColor: colors.header},
+            headerTintColor: colors.text,
+            headerShadowVisible: false,
+            contentStyle: {backgroundColor: colors.bg},
+          }}>
           <Root.Screen name="Tabs" component={AppTabs} options={{headerShown: false}} />
-          <Root.Screen name="Plans" component={PlansScreen} options={{title:'Plans & Billing'}} />
+          <Root.Screen name="Plans" component={PlansScreen} options={{title: 'Plans & Billing'}} />
         </Root.Navigator>
       ) : (
-        <AuthStack.Navigator initialRouteName="Welcome" screenOptions={{headerShown: false, contentStyle:{backgroundColor:colors.bg}}}>
+        <AuthStack.Navigator
+          initialRouteName="Welcome"
+          screenOptions={{headerShown: false, contentStyle: {backgroundColor: colors.bg}}}>
           <AuthStack.Screen name="Welcome" component={WelcomeScreen} />
           <AuthStack.Screen name="Login" component={LoginScreen} />
           <AuthStack.Screen name="Signup" component={SignupScreen} />

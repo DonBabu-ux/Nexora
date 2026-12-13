@@ -93,6 +93,10 @@ class VpnModule(private val reactContext: ReactApplicationContext) : ReactContex
         promise.resolve(Arguments.createMap().apply {
             putString("state", NexoraVpnService.currentStateName())
             putBoolean("running", NexoraVpnService.isRunning())
+            // Live GoBackend counters (0 until first post-handshake sample).
+            putDouble("rxBytes", NexoraVpnService.lastRxBytes.toDouble())
+            putDouble("txBytes", NexoraVpnService.lastTxBytes.toDouble())
+            putDouble("handshakeEpochMs", NexoraVpnService.lastHandshakeEpochMs.toDouble())
         })
     }
 

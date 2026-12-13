@@ -53,6 +53,12 @@ open class NexoraVpnService : VpnService() {
         @Volatile private var running: Boolean = false
         fun currentStateName(): String = stateName
         fun isRunning(): Boolean = running
+
+        // Latest GoBackend peer counters (updated by the stats sampler while
+        // CONNECTED; 0 = not yet measured). Surfaced via VpnModule.getStatus.
+        @Volatile var lastRxBytes: Long = 0
+        @Volatile var lastTxBytes: Long = 0
+        @Volatile var lastHandshakeEpochMs: Long = 0
     }
 
     sealed class State {
@@ -60,6 +66,7 @@ open class NexoraVpnService : VpnService() {
         object Connecting : State()
         object Connected : State()
         object Reconnecting : State()
+        object Disconnecting : State()
         object BlockedFailClosed : State()
         data class Error(val message: String) : State()
     }
@@ -104,14 +111,47 @@ open class NexoraVpnService : VpnService() {
     // (features/devices/deviceRegistration) inserted into the config template
     // by JS. This service never generates or handles key material itself.
 
+    private val sampling = AtomicBoolean(false)
+
+    /** Background sampler: keeps companion byte/handshake counters fresh while CONNECTED. */
+    private fun startStatsSampler() {
+        if (!sampling.compareAndSet(false, true)) return
+        Thread {
+            while (isRunning.get() && currentState is State.Connected) {
+                runCatching {
+                    val b = backend ?: return@runCatching
+                    val t = tunnel ?: return@runCatching
+                    val stats = b.getStatistics(t)
+                    var rx = 0L
+                    var tx = 0L
+                    var latestHandshake = 0L
+                    for (peer in stats.peers()) {
+                        val ps = stats.peer(peer) ?: continue
+                        rx += ps.rxBytes()
+                        tx += ps.txBytes()
+                        if (ps.latestHandshakeEpochMillis() > latestHandshake) latestHandshake = ps.latestHandshakeEpochMillis()
+                    }
+                    lastRxBytes = rx
+                    lastTxBytes = tx
+                    if (latestHandshake > 0) lastHandshakeEpochMs = latestHandshake
+                }
+                try { Thread.sleep(2000) } catch (_: InterruptedException) { break }
+            }
+            sampling.set(false)
+        }.apply { isDaemon = true }.start()
+    }
+
     open fun connectVpn(configWg: String, callback: (Boolean, String?) -> Unit) {
         synchronized(this) {
-            when (currentState) {
-                State.Connected, State.Connecting -> {
-                    callback(false, "VPN already connecting or connected")
-                    return
-                }
-                else -> {}
+            val active = currentState is State.Connected || currentState is State.Connecting
+            if (active && tunnel != null) {
+                // Config switch (e.g. GeoShift to a new gateway while the old
+                // tunnel is up): tear the current tunnel DOWN first, then fall
+                // through and establish the new config with the same
+                // handshake gate. Never report the old tunnel as the new one.
+                Log.i("NexoraVpn", "Config switch requested while active; tearing down current tunnel first")
+                runCatching { backend?.setState(tunnel!!, Tunnel.State.DOWN, null) }
+                tunnel = null
             }
         }
 
@@ -153,6 +193,7 @@ open class NexoraVpnService : VpnService() {
                 }
                 connectTimeMs = System.currentTimeMillis()
                 notifyStateChange(State.Connected)
+                startStatsSampler()
                 startForegroundServiceNotification()
                 callback(true, null)
             } catch (e: Exception) {
@@ -167,17 +208,39 @@ open class NexoraVpnService : VpnService() {
     }
 
     open fun disconnectVpn() {
+        if (currentState is State.Disconnected && tunnel == null) {
+            isRunning.set(false)
+            return
+        }
+        notifyStateChange(State.Disconnecting)
         isRunning.set(false)
         // Actually tear the GoBackend tunnel down. Closing vpnInterface alone
         // does nothing on the GoBackend path (the interface is managed by
-        // GoBackend, vpnInterface is never assigned there).
-        runCatching { tunnel?.let { backend?.setState(it, Tunnel.State.DOWN, null) } }
+        // GoBackend, vpnInterface is never assigned there). Only report
+        // DISCONNECTED after GoBackend confirms the interface is DOWN.
+        val t = tunnel
+        val b = backend
+        var confirmedDown = t == null || b == null
+        runCatching { if (t != null && b != null) b.setState(t, Tunnel.State.DOWN, null) }
+        if (t != null && b != null) {
+            val deadline = System.currentTimeMillis() + 3000
+            while (System.currentTimeMillis() < deadline) {
+                val st = runCatching { b.getState(t) }.getOrNull()
+                if (st == Tunnel.State.DOWN) { confirmedDown = true; break }
+                try { Thread.sleep(150) } catch (_: InterruptedException) { break }
+            }
+        }
         tunnel = null
         runCatching { vpnInterface?.close() }
         vpnInterface = null
         stopForegroundServiceNotification()
-        notifyStateChange(State.Disconnected)
-        Log.i("NexoraVpn", "VPN disconnected")
+        if (confirmedDown) {
+            notifyStateChange(State.Disconnected)
+            Log.i("NexoraVpn", "VPN disconnected (GoBackend DOWN confirmed)")
+        } else {
+            notifyStateChange(State.Error("Tunnel did not confirm DOWN within 3s"))
+            Log.w("NexoraVpn", "Disconnect unconfirmed: GoBackend state did not reach DOWN")
+        }
     }
 
     open fun onNetworkChanged() {
@@ -257,10 +320,22 @@ open class NexoraVpnService : VpnService() {
         Thread {
             runCatching {
                 if (b.getState(t) != Tunnel.State.UP) {
+                    notifyStateChange(State.Reconnecting)
+                    val startedAt = System.currentTimeMillis()
                     val parsed = Config.parse(BufferedReader(StringReader(cfg)))
                     b.setState(t, Tunnel.State.UP, parsed)
-                    notifyStateChange(State.Connected)
-                    Log.i("NexoraVpn", "Tunnel re-established after network change")
+                    // Same evidence bar as a fresh connect: no CONNECTED
+                    // report until a real handshake is observed again.
+                    if (waitForHandshake(b, t, startedAt)) {
+                        notifyStateChange(State.Connected)
+                        startStatsSampler()
+                        Log.i("NexoraVpn", "Tunnel re-established after network change (handshake confirmed)")
+                    } else {
+                        runCatching { b.setState(t, Tunnel.State.DOWN, null) }
+                        isRunning.set(false)
+                        notifyStateChange(State.Error("Tunnel re-up after network change produced no handshake within 15s"))
+                        Log.w("NexoraVpn", "Network-change re-up failed handshake check; tunnel torn down")
+                    }
                 }
             }.onFailure { Log.e("NexoraVpn", "Network-change re-up failed", it) }
         }.start()
@@ -325,8 +400,8 @@ open class NexoraVpnService : VpnService() {
     private fun startForegroundServiceNotification() {
         notificationManager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(channelId, "NEXORA VPN", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "NEXORA secure VPN tunnel status"
+            val channel = NotificationChannel(channelId, "Kenya Konnect VPN", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Kenya Konnect secure VPN tunnel status"
             }
             notificationManager.createNotificationChannel(channel)
         }
@@ -338,7 +413,7 @@ open class NexoraVpnService : VpnService() {
         }
 
         val notification = builder
-            .setContentTitle("NEXORA")
+            .setContentTitle("Kenya Konnect")
             .setContentText("Secure tunnel active")
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setOngoing(true)

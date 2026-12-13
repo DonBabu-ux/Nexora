@@ -1,7 +1,27 @@
 import React from 'react';
 import {TextInput, type TextInputProps} from 'react-native';
-import {colors, radius} from '../../theme';
+import {radius} from '../../theme/spacing';
+import {useTheme} from '../../theme/ThemeContext';
 
 export function Input(props: TextInputProps) {
-  return <TextInput placeholderTextColor={colors.textDim} {...props} style={[{backgroundColor:'#0E1419', borderColor: colors.border, borderWidth:1, color: colors.text, borderRadius: radius.sm, paddingHorizontal:14, paddingVertical:12, fontSize:15}, props.style]} />;
+  const colors = useTheme();
+  return (
+    <TextInput
+      placeholderTextColor={colors.textDim}
+      {...props}
+      style={[
+        {
+          backgroundColor: colors.surface,
+          borderColor: colors.border,
+          borderWidth: 1,
+          color: colors.text,
+          borderRadius: radius.md,
+          paddingHorizontal: 14,
+          paddingVertical: 12,
+          fontSize: 15,
+        },
+        props.style,
+      ]}
+    />
+  );
 }

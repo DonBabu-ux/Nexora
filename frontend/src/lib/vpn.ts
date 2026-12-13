@@ -11,7 +11,7 @@ export const vpn = {
   async prepare() { return LINK?.prepare(); },
   async connect(config: string) { return LINK?.connect(config); },
   async disconnect() { return LINK?.disconnect(); },
-  async getStatus(): Promise<{state?: string; running?: boolean}> { return LINK?.getStatus(); },
+  async getStatus(): Promise<{state?: string; running?: boolean; rxBytes?: number; txBytes?: number; handshakeEpochMs?: number}> { return LINK?.getStatus(); },
   // Keystore-backed secret storage (native module). Values are encrypted
   // on-device; JS callers must treat secureGet absence (null) as "regenerate".
   async secureSet(key: string, value: string): Promise<boolean> {

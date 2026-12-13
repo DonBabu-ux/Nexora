@@ -6,7 +6,7 @@ import {Screen} from '../../components/common/Screen';
 import {Card} from '../../components/cards/Card';
 import {Title, Body, H2} from '../../components/common/Text';
 import {Button} from '../../components/buttons/Button';
-import {colors} from '../../theme';
+import {useTheme, useThemeMode} from '../../theme/ThemeContext';
 import {
   clearLocalDeviceIdentity,
   forgetStoredDeviceId,
@@ -16,6 +16,8 @@ import {
 } from '../devices/deviceRegistration';
 
 export default function ProfileScreen({navigation}: any) {
+  const colors = useTheme();
+  const {mode: themeMode, toggleMode} = useThemeMode();
   const mode = useAuthStore((s) => s.mode);
   const isGuest = mode === 'guest';
   const user = useAuthStore((s) => s.user);
@@ -125,6 +127,11 @@ export default function ProfileScreen({navigation}: any) {
         {me?.user?.displayName || user?.displayName ? <Body style={{marginTop:10}}>Name: {me?.user?.displayName || user?.displayName}</Body> : null}
         <Body style={{marginTop:10}}>Email: {me?.user?.email || user?.email || '—'}</Body>
         <Body>Plan: {me?.plan?.name || me?.user?.planTier || 'Essential'} ({me?.user?.billingStatus || 'none'})</Body>
+      </Card>
+      <Card>
+        <H2>Appearance</H2>
+        <Body style={{marginTop:6}}>Theme: {themeMode === 'dark' ? 'Dark' : 'Light'}</Body>
+        <Button title={themeMode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} variant="ghost" onPress={() => { toggleMode().catch(() => {}); }} />
       </Card>
       <Card>
         <H2>Account & billing</H2>

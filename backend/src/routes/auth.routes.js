@@ -44,10 +44,16 @@ router.get('/me', requireAuth, asyncHandler(async (req, res) => {
   // Minimal self endpoint for validation; does not expose secrets.
   const { getPool } = await import('../config/db.js');
   const pool = getPool();
-  const [rows] = await pool.query('SELECT id, email, plan_tier, status, created_at FROM vpn_users WHERE id = ? LIMIT 1', [req.auth.userId]);
+  let rows;
+  try {
+    [rows] = await pool.query('SELECT id, email, display_name, plan_tier, status, created_at FROM vpn_users WHERE id = ? LIMIT 1', [req.auth.userId]);
+  } catch (e) {
+    if (!e || e.code !== 'ER_BAD_FIELD_ERROR') throw e;
+    [rows] = await pool.query('SELECT id, email, plan_tier, status, created_at FROM vpn_users WHERE id = ? LIMIT 1', [req.auth.userId]);
+  }
   const user = rows[0];
   if (!user) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'User not found' } });
-  res.json({ user: { id: user.id, email: user.email, planTier: user.plan_tier, status: user.status, createdAt: user.created_at }, session: req.auth });
+  res.json({ user: { id: user.id, email: user.email, displayName: user.display_name || null, planTier: user.plan_tier, status: user.status, createdAt: user.created_at }, session: req.auth });
 }));
 
 export default router;

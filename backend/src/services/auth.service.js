@@ -7,6 +7,10 @@ import { signAccessToken, newRefreshToken, refreshExpiryDate } from '../utils/to
 export const registerSchema = z.object({
   email: z.string().email().max(255).transform((v) => v.toLowerCase().trim()),
   password: z.string().min(10).max(128),
+  // Optional full name from registration (persisted when migration 0013 is
+  // applied; accepted-and-ignored on older schemas via fallback below).
+  name: z.string().trim().min(1).max(128).optional(),
+  displayName: z.string().trim().min(1).max(128).optional(),
 });
 
 export const loginSchema = z.object({
@@ -25,7 +29,8 @@ function issueTokens({ userId, deviceId, sessionId }) {
   return { accessToken, refreshToken: refresh.token, refreshTokenHash: refresh.hash, refreshExpiresAt: refreshExpiryDate() };
 }
 
-export async function registerUser({ email, password }) {
+export async function registerUser({ email, password, name, displayName }) {
+  const cleanDisplayName = (displayName || name || '').trim() || null;
   const pool = getPool();
   const id = newId();
   const passwordHash = await hashPassword(password);
@@ -38,12 +43,21 @@ export async function registerUser({ email, password }) {
       err.status = 409; err.code = 'EMAIL_EXISTS';
       throw err;
     }
-    await conn.query(
-      'INSERT INTO vpn_users (id, email, password_hash, status, plan_tier) VALUES (?, ?, ?, \'active\', \'ESSENTIAL\')',
-      [id, email, passwordHash]
-    );
+    try {
+      await conn.query(
+        'INSERT INTO vpn_users (id, email, display_name, password_hash, status, plan_tier) VALUES (?, ?, ?, ?, \'active\', \'ESSENTIAL\')',
+        [id, email, cleanDisplayName, passwordHash]
+      );
+    } catch (e) {
+      if (!e || e.code !== 'ER_BAD_FIELD_ERROR') throw e;
+      // Pre-0013 schema: fall back to the original insert shape.
+      await conn.query(
+        'INSERT INTO vpn_users (id, email, password_hash, status, plan_tier) VALUES (?, ?, ?, \'active\', \'ESSENTIAL\')',
+        [id, email, passwordHash]
+      );
+    }
     await conn.commit();
-    return { id, email, planTier: 'ESSENTIAL' };
+    return { id, email, displayName: cleanDisplayName, planTier: 'ESSENTIAL' };
   } catch (e) {
     await conn.rollback();
     // Race-safe duplicate
@@ -58,7 +72,13 @@ export async function registerUser({ email, password }) {
 
 export async function loginUser({ email, password, deviceId }) {
   const pool = getPool();
-  const [rows] = await pool.query('SELECT id, email, password_hash, status, plan_tier FROM vpn_users WHERE email = ? LIMIT 1', [email]);
+  let rows;
+  try {
+    [rows] = await pool.query('SELECT id, email, display_name, password_hash, status, plan_tier FROM vpn_users WHERE email = ? LIMIT 1', [email]);
+  } catch (e) {
+    if (!e || e.code !== 'ER_BAD_FIELD_ERROR') throw e;
+    [rows] = await pool.query('SELECT id, email, password_hash, status, plan_tier FROM vpn_users WHERE email = ? LIMIT 1', [email]);
+  }
   const user = rows[0];
   // Use constant-work-ish response for unknown user (still do a hash verify against dummy to reduce timing oracle)
   const dummyHash = '$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHQxMjM0NTY3OA$9mX0kP1vQyq3J3n1aYq2p3v4r5s6t7u8v9w0x1y2z3A';
@@ -80,7 +100,7 @@ export async function loginUser({ email, password, deviceId }) {
     [sessionId, user.id, deviceId || null, tokens.refreshTokenHash, tokens.refreshExpiresAt]
   );
   return {
-    user: { id: user.id, email: user.email, planTier: user.plan_tier },
+    user: { id: user.id, email: user.email, displayName: user.display_name || null, planTier: user.plan_tier },
     session: { id: sessionId, deviceId: deviceId || null },
     accessToken: tokens.accessToken,
     refreshToken: tokens.refreshToken,
