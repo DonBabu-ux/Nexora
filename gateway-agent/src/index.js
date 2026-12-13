@@ -5,6 +5,7 @@ import {createWireGuardDriver} from './services/wireguard.service.js';
 import {PeerService} from './services/peer.service.js';
 import {collectSyncReport} from './services/sync.service.js';
 import {collectHeartbeat} from './services/health.service.js';
+import {loadOrCreateEnrolmentKey, buildEnrolmentPayload, persistGatewaySecret} from './enrolment.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -42,7 +43,14 @@ export async function runAgent({config, client, driver, peerService, signal = {s
   const heartbeatLoop = (async () => {
     while (!signal.stopped) {
       try {
-        const hb = await collectHeartbeat(driver, {agentVersion: config.agentVersion, wgInterface: config.wgInterface});
+        const reportedWgPublicKey = driver.getPublicKey ? await driver.getPublicKey().catch(() => null) : null;
+        const hb = await collectHeartbeat(driver, {
+          agentVersion: config.agentVersion,
+          wgInterface: config.wgInterface,
+          latencyMs: client.lastRoundTripMs,
+          exits: config.exits || [],
+          reportedWgPublicKey,
+        });
         await client.heartbeat(hb);
       } catch (e) {
         logger(`heartbeat failed: ${e.code || e.message}`);
@@ -100,12 +108,46 @@ export function buildRuntime(config) {
     secret: config.gatewaySecret,
     timeoutMs: config.requestTimeoutMs,
   });
-  const peerService = new PeerService({driver, gatewayId: config.gatewayId, wgInterface: config.wgInterface});
+  const peerService = new PeerService({driver, gatewayId: config.gatewayId, wgInterface: config.wgInterface, linkInterface: config.linkInterface || null});
   return {driver, client, peerService};
 }
 
+/**
+ * First-boot enrolment (RouteShift Phase 4): exchange the one-time
+ * ENROLLMENT_SECRET for the long-lived gateway credential, persist it to
+ * the env file (0600), and continue with the normal signed loops.
+ */
+export async function bootstrapEnrolmentIfNeeded(config, {driverFactory = createWireGuardDriver, clientFactory = ControlPlaneClient, logger = log} = {}) {
+  if (!config.bootstrap) return config;
+  const driver = driverFactory({mockWg: config.mockWg, wgInterface: config.wgInterface, useSudo: config.wgUseSudo});
+  const reportedWgPublicKey = driver.getPublicKey ? await driver.getPublicKey() : null;
+  if (!reportedWgPublicKey) throw new Error('enrolment requires the gateway WireGuard public key (wg show public-key)');
+  const keyPair = loadOrCreateEnrolmentKey(config.enrollmentKeyFile);
+  const payload = buildEnrolmentPayload({
+    gatewayId: config.gatewayId,
+    enrollmentSecret: config.enrollmentSecret,
+    keyPair,
+    reportedWgPublicKey,
+    agentVersion: config.agentVersion,
+    wgInterface: config.wgInterface,
+    addressPoolCidr: config.addressPoolCidr,
+  });
+  const client = new clientFactory({
+    baseUrl: config.controlPlaneUrl,
+    gatewayId: config.gatewayId,
+    secret: '',
+    timeoutMs: config.requestTimeoutMs,
+  });
+  const res = await client.enrol(payload);
+  if (!res.secret) throw new Error('enrolment response did not include a credential secret');
+  persistGatewaySecret(config.envFilePath, res.secret);
+  logger('enrolled', {gatewayId: config.gatewayId});
+  return {...config, gatewaySecret: res.secret, enrollmentSecret: '', bootstrap: false};
+}
+
 async function main() {
-  const config = loadConfig();
+  let config = loadConfig();
+  config = await bootstrapEnrolmentIfNeeded(config);
   const runtime = buildRuntime(config);
   const signal = {stopped: false};
   for (const sig of ['SIGINT', 'SIGTERM']) {

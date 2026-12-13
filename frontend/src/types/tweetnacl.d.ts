@@ -1,4 +1,4 @@
-// Minimal local typings for the tweetnacl API surface used by NEXORA
+// Minimal local typings for the tweetnacl API surface used by Kenya Konnect
 // (Ed25519 signing for device proof-of-possession). tweetnacl 1.x ships
 // without bundled types in every distribution, so we declare what we use.
 declare module 'tweetnacl' {

@@ -141,7 +141,7 @@ no-DNS-history product rule.
 ```
 
 ```bash
-# As a NEXORA admin user (JWT):
+# As a Kenya Konnect admin user (JWT):
 curl -X POST https://api.example.com/api/v1/admin/gateways/<SERVER_ID>/credentials \
   -H "Authorization: Bearer <ADMIN_JWT>" -H 'Content-Type: application/json' \
   -d '{"label":"ke-1"}'

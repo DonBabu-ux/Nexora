@@ -48,7 +48,7 @@ jobs:
       - name: Unit tests (device PoP + gateway contract)
         run: npm test
       - name: Verify migrations present
-        run: ls -la migrations && test -f migrations/0008_gateway_agent.sql && test -f migrations/0009_registration_nonces_privacy_events.sql
+        run: ls -la migrations && test -f migrations/0008_gateway_agent.sql && test -f migrations/0009_registration_nonces_privacy_events.sql && test -f migrations/0010_routeShift_gateway_ownership.sql && test -f migrations/0011_routeShift_gateway_exits.sql && test -f migrations/0012_routeShift_multihop_links.sql
 
   gateway-agent-test:
     name: Gateway agent tests

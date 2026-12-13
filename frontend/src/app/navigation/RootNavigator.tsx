@@ -5,6 +5,7 @@ import {createBottomTabNavigator} from '@react-navigation/bottom-tabs';
 import {ActivityIndicator, Text, View} from 'react-native';
 import {useAuthStore} from '../../store/authStore';
 import {colors} from '../../theme';
+import WelcomeScreen from '../../features/authentication/WelcomeScreen';
 import LoginScreen from '../../features/authentication/LoginScreen';
 import SignupScreen from '../../features/authentication/SignupScreen';
 import HomeScreen from '../../features/home/HomeScreen';
@@ -13,7 +14,7 @@ import SecurityScreen from '../../features/security/SecurityScreen';
 import ProfileScreen from '../../features/profile/ProfileScreen';
 import PlansScreen from '../../features/payments/PlansScreen';
 
-export type AuthStackParamList = { Login: undefined; Signup: undefined };
+export type AuthStackParamList = { Welcome: undefined; Login: undefined; Signup: undefined };
 export type AppTabsParamList = { HomeTab: undefined; NetworkTab: undefined; SecurityTab: undefined; ProfileTab: undefined };
 export type RootStackParamList = { Tabs: undefined; Plans: undefined };
 
@@ -49,24 +50,27 @@ function AppTabs() {
 }
 
 export default function RootNavigator() {
-  const {accessToken, hydrated, hydrate} = useAuthStore();
+  const {accessToken, mode, hydrated, hydrate} = useAuthStore();
   useEffect(() => { hydrate(); }, [hydrate]);
 
   if (!hydrated) {
     return <View style={{flex:1,backgroundColor:colors.bg,alignItems:'center',justifyContent:'center'}}><ActivityIndicator color={colors.accent} /></View>;
   }
 
+  const signedIn = Boolean(accessToken) || mode === 'guest';
+
   return (
     <NavigationContainer theme={navTheme}>
-      {accessToken ? (
+      {signedIn ? (
         <Root.Navigator screenOptions={{headerStyle:{backgroundColor:colors.bgElevated}, headerTintColor: colors.text, contentStyle:{backgroundColor:colors.bg}}}>
           <Root.Screen name="Tabs" component={AppTabs} options={{headerShown: false}} />
           <Root.Screen name="Plans" component={PlansScreen} options={{title:'Plans & Billing'}} />
         </Root.Navigator>
       ) : (
-        <AuthStack.Navigator screenOptions={{headerStyle:{backgroundColor:colors.bgElevated}, headerTintColor: colors.text, contentStyle:{backgroundColor:colors.bg}}}>
-          <AuthStack.Screen name="Login" component={LoginScreen} options={{title:'Log in'}} />
-          <AuthStack.Screen name="Signup" component={SignupScreen} options={{title:'Create account'}} />
+        <AuthStack.Navigator initialRouteName="Welcome" screenOptions={{headerShown: false, contentStyle:{backgroundColor:colors.bg}}}>
+          <AuthStack.Screen name="Welcome" component={WelcomeScreen} />
+          <AuthStack.Screen name="Login" component={LoginScreen} />
+          <AuthStack.Screen name="Signup" component={SignupScreen} />
         </AuthStack.Navigator>
       )}
     </NavigationContainer>

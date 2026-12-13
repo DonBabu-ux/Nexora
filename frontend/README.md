@@ -1,6 +1,6 @@
-# NEXORA Frontend (React Native + TypeScript)
+# Kenya Konnect Frontend (React Native + TypeScript)
 
-React Native Android app (TypeScript) for NEXORA.
+React Native Android app (TypeScript) for Kenya Konnect.
 
 ## Configure
 Edit `src/lib/config.ts`:

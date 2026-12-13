@@ -17,6 +17,7 @@ import datasense from './datasense.routes.js';
 import privatosphere from './privatosphere.routes.js';
 import gatewaysAdmin from './gateways.routes.js';
 import gatewayAgent from './gatewayAgent.routes.js';
+import gatewayOwnership from './gatewayOwnership.routes.js';
 
 const router = Router();
 
@@ -34,6 +35,7 @@ router.use('/api/v1/privatosphere', privatosphere);
 router.use('/api/v1', subscriptions); // /plans, /subscriptions/*
 router.use('/api/v1', payments);      // /payments/*
 router.use('/api/v1/admin/gateways', gatewaysAdmin);
+router.use('/api/v1/gateways', gatewayOwnership);
 router.use('/api/v1/gateway-agent/v1', gatewayAgent);
 router.use('/api/v1/admin', admin);
 router.use('/api/v1/monitoring', monitoring);

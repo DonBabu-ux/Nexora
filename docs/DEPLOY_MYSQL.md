@@ -1,4 +1,4 @@
-# NEXORA M8 Deployment (MySQL + Render/VPS)
+# Kenya Konnect M8 Deployment (MySQL + Render/VPS)
 
 ## 1) MySQL database
 1. Provision **MySQL 8.0** (managed or VPS; validated on 8.0.46 in M3.7).

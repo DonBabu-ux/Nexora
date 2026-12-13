@@ -1,8 +1,8 @@
-# NEXORA
+# Kenya Konnect
 
-NEXORA is an intelligent network platform (Android-first) that combines secure VPN connectivity (WireGuard), Wi-Fi protection, threat blocking, data insights, and account/billing management.
+Kenya Konnect is an intelligent network platform (Android-first) that combines secure VPN connectivity (WireGuard), Wi-Fi protection, threat blocking, data insights, and account/billing management.
 
-> Honest security: NEXORA improves privacy and security on untrusted networks, but does **not** claim absolute anonymity, invisibility, or perfect security.
+> Honest security: Kenya Konnect improves privacy and security on untrusted networks, but does **not** claim absolute anonymity, invisibility, or perfect security.
 
 ## What's in this repo
 

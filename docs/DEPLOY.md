@@ -1,4 +1,4 @@
-# NEXORA Deployment (quick)
+# Kenya Konnect Deployment (quick)
 
 ## Control plane (this repo)
 The control plane is the API + web frontend. It NEVER carries VPN tunnel traffic.

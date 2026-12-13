@@ -1,6 +1,6 @@
-# NEXORA Production Hardening & Deployment (M8)
+# Kenya Konnect Production Hardening & Deployment (M8)
 
-This document is the practical production-hardening checklist for the NEXORA control plane. It is **control-plane only** and must never carry VPN data-plane traffic.
+This document is the practical production-hardening checklist for the Kenya Konnect control plane. It is **control-plane only** and must never carry VPN data-plane traffic.
 
 ## 1. Security hardening (apply before go-live)
 
@@ -113,4 +113,4 @@ server {
 - If gateway compromised: drain gateway, rotate WG keys, reprovision from clean image.
 
 ## 7. Honest security note
-NEXORA improves privacy and security on untrusted networks, but no system can guarantee absolute anonymity, invisibility, or perfect security. Do not claim otherwise.
+Kenya Konnect improves privacy and security on untrusted networks, but no system can guarantee absolute anonymity, invisibility, or perfect security. Do not claim otherwise.

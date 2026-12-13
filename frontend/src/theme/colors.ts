@@ -15,3 +15,30 @@ export const colors = {
   danger: '#FF6B6B',
   off: '#5A6A74',
 } as const;
+
+/**
+ * Kenya Konnect welcome/auth palette.
+ *
+ * This is intentionally separate from `colors.accent`: the existing tab/app
+ * theme is not being redesigned as part of the authentication work.
+ */
+export const brandColors = {
+  navy950: '#030A16',
+  navy900: '#071426',
+  navy800: '#0B1E35',
+  navy700: '#122B47',
+  field: '#0A1B2E',
+  fieldBorder: '#2A435C',
+  textOnNavy: '#F5F9FC',
+  textMutedOnNavy: '#C3D4E2',
+  textDimOnNavy: '#8AA2B5',
+  green: '#19B765',
+  greenBright: '#2BD576',
+  greenBorder: '#63E39A',
+  greenText: '#D9FFE9',
+  red: '#D43D2A',
+  black: '#111111',
+  white: '#FFFFFF',
+  trustPanel: 'rgba(4, 18, 32, 0.72)',
+  hairline: 'rgba(255, 255, 255, 0.34)',
+} as const;

@@ -8,10 +8,14 @@ import {Screen} from '../../components/common/Screen';
 import {Card} from '../../components/cards/Card';
 import {Title, Body, H2, Mono} from '../../components/common/Text';
 import {Button} from '../../components/buttons/Button';
+import {useAuthStore} from '../../store/authStore';
 import {colors} from '../../theme';
 import {ensureRegisteredDevice, findRegisteredDevice, loadOrCreateLocalKeys} from '../devices/deviceRegistration';
 
 export default function HomeScreen() {
+  const mode = useAuthStore((s) => s.mode);
+  const logout = useAuthStore((s) => s.logout);
+  const isGuest = mode === 'guest';
   const {state, setState, setSessionId, setError, sessionId, lastError} = useVpnStore();
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
@@ -28,6 +32,10 @@ export default function HomeScreen() {
   // never invents a device id.
   // Returns 'registered' | 'unregistered' (definitive) | 'unknown' (check failed).
   async function checkDeviceStatus(): Promise<'registered' | 'unregistered' | 'unknown'> {
+    if (isGuest) {
+      setDeviceStatus('Unavailable in guest mode. Sign in to register this device.');
+      return 'unknown';
+    }
     try {
       const keys = await loadOrCreateLocalKeys();
       const reg = await findRegisteredDevice(keys.wgPublicKey);
@@ -44,6 +52,9 @@ export default function HomeScreen() {
   useEffect(() => {
     refreshStatus().catch(() => {});
     checkDeviceStatus().catch(() => {});
+    // isGuest is stable for the mounted session mode; device checks are
+    // intentionally not retried for local guest sessions.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // U-4: if this device was revoked/unregistered server-side while the tunnel
@@ -67,6 +78,11 @@ export default function HomeScreen() {
   }, []));
 
   async function onConnect() {
+    if (isGuest) {
+      setError('Guest mode cannot start a VPN tunnel. Sign in or create an account to connect.');
+      setState('ERROR');
+      return;
+    }
     setBusy(true); setError(null);
     try {
       if (!vpn.available()) throw new Error('VPN module available only on an Android native build.');
@@ -111,7 +127,7 @@ export default function HomeScreen() {
   return (
     <Screen>
       <Card>
-        <Text style={{color:colors.accent, fontWeight:'700', fontSize:12, letterSpacing:1.5, marginBottom:8}}>NEXORA</Text>
+        <Text style={{color:colors.accent, fontWeight:'700', fontSize:12, letterSpacing:1.5, marginBottom:8}}>KENYA KONNECT</Text>
         <Title>Connection</Title>
         <Body>Real WireGuard tunnel via Android VpnService. Private keys stay on-device. No fake connected state.</Body>
         <View style={{marginTop:18, padding:16, backgroundColor:'#0E1419', borderRadius:14, borderWidth:1, borderColor:colors.border}}>
@@ -121,10 +137,17 @@ export default function HomeScreen() {
           {statusMsg ? <Mono style={{marginTop:8}}>{statusMsg}</Mono> : null}
           {lastError ? <Text style={{color:colors.danger, marginTop:10}}>{lastError}</Text> : null}
         </View>
+        {isGuest ? (
+          <View style={{marginTop:14, padding:14, borderRadius:14, borderWidth:1, borderColor:colors.border, backgroundColor:'#0E1419'}}>
+            <Text style={{color:colors.text, fontWeight:'700'}}>Guest mode</Text>
+            <Body style={{marginTop:6}}>You are browsing without an account. VPN connections, device registration and billing require sign-in.</Body>
+            <Button title="Sign in or create account" onPress={() => { logout().catch(() => {}); }} />
+          </View>
+        ) : null}
         {connected ? (
           <Button title={busy ? 'Disconnecting...' : 'Disconnect'} onPress={onDisconnect} disabled={busy} variant="ghost" />
         ) : (
-          <Button title={busy ? 'Connecting...' : 'Connect VPN'} onPress={onConnect} disabled={busy} />
+          <Button title={busy ? 'Connecting...' : 'Connect VPN'} onPress={onConnect} disabled={busy || isGuest} />
         )}
         <Button title="Refresh status" onPress={() => { refreshStatus().catch(() => {}); checkDeviceStatus().catch(() => {}); }} variant="ghost" />
       </Card>

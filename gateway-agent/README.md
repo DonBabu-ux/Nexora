@@ -1,6 +1,6 @@
-# NEXORA Gateway Agent
+# Kenya Konnect Gateway Agent
 
-Runs on a WireGuard gateway host. It polls the NEXORA control plane for
+Runs on a WireGuard gateway host. It polls the Kenya Konnect control plane for
 signed provisioning operations, applies them to the local `wg0` interface
 with restricted, fixed-argument `wg` invocations, acknowledges results, and
 periodically reports heartbeat + actual peer state for reconciliation.

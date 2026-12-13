@@ -1,5 +1,5 @@
 import React, {useEffect, useState} from 'react';
-import {Text, TouchableOpacity, View} from 'react-native';
+import {Alert, Text, TextInput, TouchableOpacity, View} from 'react-native';
 import {api} from '../../lib/api';
 import {vpn} from '../../lib/vpn';
 import {ensureRegisteredDevice} from '../devices/deviceRegistration';
@@ -7,33 +7,89 @@ import {Screen} from '../../components/common/Screen';
 import {Card} from '../../components/cards/Card';
 import {Title, Body, H2} from '../../components/common/Text';
 import {Button} from '../../components/buttons/Button';
+import {useAuthStore} from '../../store/authStore';
 import {colors} from '../../theme';
 
 type Gateway = {
-  id: string; name: string; countryCode: string; countryName: string; city: string;
+  id: string; name: string; label?: string; countryCode: string; countryName: string; city: string;
   status: string; agentOnline: boolean; hasWireGuardKey: boolean;
+  ownership?: string; ownershipType?: string; registrationStatus?: string; selectable?: boolean;
+  displayName?: string | null;
 };
 
+type Location = {id: string; country_name: string; city: string; country_code: string};
+
+type PrivateGateway = {
+  id: string; displayName?: string | null; label?: string; city?: string | null; countryName?: string | null;
+  status: string; registrationStatus?: string; agentStatus?: string; lastAgentSeenAt?: string | null;
+};
+
+function Field({label, value, onChangeText, placeholder, keyboardType}: any) {
+  return (
+    <View style={{marginTop: 10}}>
+      <Text style={{color: colors.textMuted, fontSize: 13, marginBottom: 6}}>{label}</Text>
+      <TextInput
+        value={value}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        placeholderTextColor={colors.textDim}
+        autoCapitalize="none"
+        autoCorrect={false}
+        keyboardType={keyboardType}
+        style={{backgroundColor: '#0E1419', borderColor: colors.border, borderWidth: 1, color: colors.text, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15}}
+      />
+    </View>
+  );
+}
+
 export default function NetworkScreen() {
+  const mode = useAuthStore((s) => s.mode);
+  const isGuest = mode === 'guest';
   const [gateways, setGateways] = useState<Gateway[]>([]);
   const [netStatus, setNetStatus] = useState<any>(null);
   const [selectedCountry, setSelectedCountry] = useState<string>('');
+  const [selectedGatewayId, setSelectedGatewayId] = useState<string>('');
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [locations, setLocations] = useState<Location[]>([]);
+  const [privateGateways, setPrivateGateways] = useState<PrivateGateway[]>([]);
+  const [pgBusy, setPgBusy] = useState(false);
+  const [enrolSecret, setEnrolSecret] = useState('');
+  const [pgForm, setPgForm] = useState({displayName: '', hostname: '', publicIp: '', wgPublicKey: '', locationId: ''});
+
+  async function loadPrivate() {
+    try {
+      const res: any = await api.get('/api/v1/gateways/private', {auth: true});
+      setPrivateGateways(res?.gateways || []);
+    } catch { setPrivateGateways([]); }
+  }
 
   async function load() {
+    if (isGuest) {
+      setGateways([]);
+      setNetStatus(null);
+      setPrivateGateways([]);
+      setLoading(false);
+      setErr('');
+      return;
+    }
     setLoading(true); setErr('');
     try {
-      const [gwRes, statusRes] = await Promise.all([
+      const [gwRes, statusRes, locRes] = await Promise.all([
         api.get('/api/v1/servers', {auth: true}).catch(() => ({gateways: []})),
         api.get('/api/v1/network/status', {auth: true}).catch(() => null),
+        api.get('/api/v1/servers/locations', {auth: true}).catch(() => ({locations: []})),
       ]);
       const list: Gateway[] = gwRes?.gateways || [];
       setGateways(list);
       setNetStatus(statusRes);
+      const locs: Location[] = locRes?.locations || [];
+      setLocations(locs);
+      setPgForm((f) => ({...f, locationId: f.locationId || locs[0]?.id || ''}));
       if (!selectedCountry && list[0]) setSelectedCountry(list[0].countryCode);
+      await loadPrivate();
     } catch (e: any) {
       setErr(e.message || 'Failed to load network');
     } finally { setLoading(false); }
@@ -42,15 +98,21 @@ export default function NetworkScreen() {
   useEffect(() => { load(); }, []);
 
   async function onGeoShift() {
+    if (isGuest) {
+      setErr('Sign in to switch gateways and start a connection.');
+      return;
+    }
     setBusy(true); setErr(''); setMsg('');
     try {
       if (!vpn.available()) throw new Error('VPN module available only on an Android native build.');
-      if (!selectedCountry) throw new Error('Select a target country first.');
+      if (!selectedCountry && !selectedGatewayId) throw new Error('Select a target gateway first.');
       const identity = await ensureRegisteredDevice();
+      const selectedGateway = gateways.find((g) => g.id === selectedGatewayId);
       const res: any = await api.post('/api/v1/geoshift/rotation', {
         deviceId: identity.deviceId,
         clientPublicKey: identity.wgPublicKey,
-        toCountry: selectedCountry,
+        toCountry: selectedGateway?.countryCode || selectedCountry,
+        ...(selectedGatewayId ? {gatewayId: selectedGatewayId} : {}),
       }, {auth: true});
       const config = String(res?.connection?.wireguardConfigTemplate || '').replace('<CLIENT_PRIVATE_KEY_ON_DEVICE>', identity.wgPrivateKey);
       if (!config || config.includes('<CLIENT_PRIVATE_KEY_ON_DEVICE>')) {
@@ -64,13 +126,45 @@ export default function NetworkScreen() {
     } finally { setBusy(false); }
   }
 
+  async function onCreatePrivateGateway() {
+    setPgBusy(true); setErr(''); setMsg(''); setEnrolSecret('');
+    try {
+      const res: any = await api.post('/api/v1/gateways/private', {
+        displayName: pgForm.displayName.trim(),
+        hostname: pgForm.hostname.trim(),
+        publicIp: pgForm.publicIp.trim(),
+        wgPublicKey: pgForm.wgPublicKey.trim(),
+        locationId: pgForm.locationId,
+      }, {auth: true});
+      setEnrolSecret(String(res.enrollmentSecret || ''));
+      setMsg('Private gateway created (pending verification). Install the agent on that host with this one-time enrolment secret — it is shown only now:');
+      setPgForm({displayName: '', hostname: '', publicIp: '', wgPublicKey: '', locationId: pgForm.locationId});
+      await loadPrivate();
+    } catch (e: any) {
+      setErr(e.message || 'Failed to register private gateway');
+    } finally { setPgBusy(false); }
+  }
+
+  function confirmRevoke(g: PrivateGateway) {
+    Alert.alert('Revoke private gateway?', 'Its agent credential will be revoked and its peers removed. This cannot be undone.', [
+      {text: 'Cancel', style: 'cancel'},
+      {text: 'Revoke', style: 'destructive', onPress: async () => {
+        try {
+          await api.delete(`/api/v1/gateways/private/${g.id}`, {auth: true});
+          await loadPrivate();
+        } catch (e: any) { setErr(e.message || 'Revoke failed'); }
+      }},
+    ]);
+  }
+
   const countries = [...new Set(gateways.map((g) => g.countryCode))];
+  const ownershipOf = (g: Gateway) => g.ownershipType || g.ownership || 'managed';
 
   return (
     <Screen>
       <Card>
         <Title>Network</Title>
-        <Body>Gateway inventory and provisioning state come from the control plane. Latency is never fabricated.</Body>
+        <Body>RouteShift gateway inventory and provisioning state come from the control plane. Latency is never fabricated.</Body>
         {err ? <Text style={{color: colors.danger, marginTop: 10}}>{err}</Text> : null}
         {msg ? <Text style={{color: colors.success, marginTop: 10}}>{msg}</Text> : null}
         <Body style={{marginTop: 10}}>
@@ -78,45 +172,107 @@ export default function NetworkScreen() {
           {netStatus?.currentCountry ? ` · ${netStatus.currentCountry}${netStatus.currentCity ? ` (${netStatus.currentCity})` : ''}` : ''}
         </Body>
         <Body>Session: {netStatus?.sessionStatus || 'none'}</Body>
-        <Button title={loading ? 'Refreshing…' : 'Refresh gateways'} variant="ghost" onPress={load} disabled={loading} />
+        {isGuest ? (
+          <Body style={{marginTop:10}}>Guest mode: gateway inventory and switching require a signed-in account.</Body>
+        ) : null}
+        <Button title={loading ? 'Refreshing…' : 'Refresh gateways'} variant="ghost" onPress={load} disabled={loading || isGuest} />
       </Card>
 
       <Card>
         <H2>Gateways</H2>
         {gateways.length === 0 ? (
           <Body style={{marginTop: 8}}>No active gateways reported by the control plane.</Body>
-        ) : gateways.map((g) => (
-          <View key={g.id} style={{marginTop: 10, padding: 12, backgroundColor: '#0E1419', borderRadius: 12, borderWidth: 1, borderColor: colors.border}}>
-            <Text style={{color: colors.text, fontWeight: '700'}}>{g.countryName} · {g.city}</Text>
-            <Body style={{marginTop: 4}}>
-              Agent: {g.agentOnline ? 'online' : 'offline'} · WireGuard key: {g.hasWireGuardKey ? 'configured' : 'missing'} · Status: {g.status}
-            </Body>
-          </View>
-        ))}
+        ) : gateways.map((g) => {
+          const selected = selectedGatewayId === g.id;
+          const own = ownershipOf(g);
+          return (
+            <TouchableOpacity
+              key={g.id}
+              accessibilityRole="button"
+              accessibilityLabel={`Select ${g.label || `${g.countryName} ${g.city}`}`}
+              disabled={isGuest || g.selectable === false}
+              onPress={() => { setSelectedGatewayId(selected ? '' : g.id); setSelectedCountry(g.countryCode); }}
+              style={{marginTop: 10, padding: 12, backgroundColor: '#0E1419', borderRadius: 12, borderWidth: 1, borderColor: selected ? colors.accent : colors.border}}>
+              <Text style={{color: colors.text, fontWeight: '700'}}>{g.label || `${g.countryName} · ${g.city}`}</Text>
+              <Body style={{marginTop: 4}}>
+                {own === 'private' ? 'My private gateway' : 'Kenya Konnect managed'} · Agent: {g.agentOnline ? 'online' : 'offline'} · WireGuard key: {g.hasWireGuardKey ? 'configured' : 'missing'} · Status: {g.status}
+                {g.registrationStatus && g.registrationStatus !== 'verified' ? ` · ${g.registrationStatus}` : ''}
+              </Body>
+            </TouchableOpacity>
+          );
+        })}
       </Card>
 
       <Card>
         <H2>GeoShift</H2>
         <Body style={{marginTop: 6}}>
-          Switch your provisioned peer to a gateway in another country. The old peer is revoked first and the new
-          config is only issued after the new gateway confirms provisioning.
+          Switch your provisioned peer to the selected gateway. The new peer is provisioned and confirmed first;
+          only then is the old peer revoked and the new config issued.
         </Body>
         <View style={{flexDirection: 'row', flexWrap: 'wrap', marginTop: 12}}>
           {countries.map((c) => (
             <TouchableOpacity
               key={c}
-              onPress={() => setSelectedCountry(c)}
+              onPress={() => { setSelectedCountry(c); setSelectedGatewayId(''); }}
               style={{
                 paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, marginRight: 8, marginBottom: 8,
-                backgroundColor: c === selectedCountry ? colors.accent : 'transparent',
-                borderWidth: 1, borderColor: c === selectedCountry ? colors.accent : colors.border,
+                backgroundColor: c === selectedCountry && !selectedGatewayId ? colors.accent : 'transparent',
+                borderWidth: 1, borderColor: c === selectedCountry && !selectedGatewayId ? colors.accent : colors.border,
               }}>
-              <Text style={{color: c === selectedCountry ? '#1A0A10' : colors.text, fontWeight: '700'}}>{c}</Text>
+              <Text style={{color: c === selectedCountry && !selectedGatewayId ? '#1A0A10' : colors.text, fontWeight: '700'}}>{c}</Text>
             </TouchableOpacity>
           ))}
         </View>
-        <Button title={busy ? 'Switching…' : `Switch to ${selectedCountry || '…'}`} onPress={onGeoShift} disabled={busy || !selectedCountry} />
+        <Button title={busy ? 'Switching…' : `Switch gateway`} onPress={onGeoShift} disabled={busy || isGuest || (!selectedCountry && !selectedGatewayId)} />
       </Card>
+
+      {!isGuest ? (
+        <Card>
+          <H2>My private gateways</H2>
+          <Body style={{marginTop: 6}}>
+            Register infrastructure you control. It becomes selectable only after the agent enrols and is verified.
+            Other users never see your private gateways.
+          </Body>
+          {privateGateways.length === 0 ? (
+            <Body style={{marginTop: 8}}>No private gateways registered yet.</Body>
+          ) : privateGateways.map((g) => (
+            <View key={g.id} style={{marginTop: 10, padding: 12, backgroundColor: '#0E1419', borderRadius: 12, borderWidth: 1, borderColor: colors.border}}>
+              <Text style={{color: colors.text, fontWeight: '700'}}>{g.displayName || g.label || 'My Private Gateway'}</Text>
+              <Body style={{marginTop: 4}}>
+                Status: {g.registrationStatus || g.status} · Agent: {g.agentStatus || 'unknown'} · {g.countryName || ''}{g.city ? ` — ${g.city}` : ''}
+              </Body>
+              <Button title="Revoke gateway" variant="danger" disabled={g.registrationStatus === 'revoked'} onPress={() => confirmRevoke(g)} />
+            </View>
+          ))}
+          <Field label="Display name" value={pgForm.displayName} onChangeText={(v: string) => setPgForm({...pgForm, displayName: v})} placeholder="My Private Gateway" />
+          <Field label="Hostname or public IP host" value={pgForm.hostname} onChangeText={(v: string) => setPgForm({...pgForm, hostname: v})} placeholder="gw.example.com" />
+          <Field label="Public IP" value={pgForm.publicIp} onChangeText={(v: string) => setPgForm({...pgForm, publicIp: v})} placeholder="203.0.113.10" keyboardType="decimal-pad" />
+          <Field label="Gateway WireGuard public key" value={pgForm.wgPublicKey} onChangeText={(v: string) => setPgForm({...pgForm, wgPublicKey: v})} placeholder="44-character base64 key" />
+          {locations.length > 0 ? (
+            <View style={{marginTop: 10}}>
+              <Text style={{color: colors.textMuted, fontSize: 13, marginBottom: 6}}>Claimed location (owner-supplied)</Text>
+              <View style={{flexDirection: 'row', flexWrap: 'wrap'}}>
+                {locations.map((l) => (
+                  <TouchableOpacity
+                    key={l.id}
+                    onPress={() => setPgForm({...pgForm, locationId: l.id})}
+                    style={{paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, marginRight: 8, marginBottom: 8, backgroundColor: pgForm.locationId === l.id ? colors.accent : 'transparent', borderWidth: 1, borderColor: pgForm.locationId === l.id ? colors.accent : colors.border}}>
+                    <Text style={{color: pgForm.locationId === l.id ? '#1A0A10' : colors.text, fontWeight: '600'}}>{l.country_name} — {l.city}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+          ) : null}
+          {enrolSecret ? (
+            <View style={{marginTop: 12, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: '#0E1419'}}>
+              <Text style={{color: colors.text, fontWeight: '700'}}>One-time enrolment secret (shown once)</Text>
+              <Text selectable style={{color: colors.accentSoft, marginTop: 6}}>{enrolSecret}</Text>
+              <Body style={{marginTop: 6}}>Set it as ENROLLMENT_SECRET in the gateway agent env, then start the agent. It expires soon and is single-use.</Body>
+            </View>
+          ) : null}
+          <Button title={pgBusy ? 'Registering…' : 'Register private gateway'} disabled={pgBusy || !pgForm.displayName.trim() || !pgForm.hostname.trim() || !pgForm.publicIp.trim() || !pgForm.wgPublicKey.trim() || !pgForm.locationId} onPress={onCreatePrivateGateway} />
+        </Card>
+      ) : null}
     </Screen>
   );
 }

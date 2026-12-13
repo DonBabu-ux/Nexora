@@ -9,10 +9,17 @@ export const geoShiftRequestSchema = z.object({
   deviceId: z.string().min(1),
   clientPublicKey: z.string().regex(/^[A-Za-z0-9+/]{43}=$/, 'clientPublicKey must be a WireGuard public key'),
   fromCountry: z.string().length(2).toUpperCase().optional(),
-  toCountry: z.string().length(2).toUpperCase(),
+  toCountry: z.string().length(2).toUpperCase().optional(),
+  // RouteShift explicit target (takes precedence over country selection).
+  gatewayId: z.string().min(1).max(64).optional(),
+  ownership: z.enum(['managed', 'private']).optional(),
+  exitId: z.string().min(1).max(64).optional(),
   mode: z.enum(['rotate', 'geoshift', 'stable']).default('geoshift'),
   reason: z.string().max(128).optional(),
-}).strict();
+}).strict().refine((v) => Boolean(v.toCountry || v.gatewayId), {
+  message: 'toCountry or gatewayId is required',
+  path: ['toCountry'],
+});
 
 function fail(status, code, message) {
   const err = new Error(message);
@@ -39,51 +46,59 @@ async function assertOwnedActiveDeviceWithKey(userId, deviceId, publicKey) {
 }
 
 /**
- * Real GeoShift: revoke the device's current gateway peer (confirmed by the
- * agent), then provision a fresh peer on a gateway in the target country via
- * the normal connection flow (which only returns config after the new peer
- * is confirmed). If the old peer cannot be confirmed revoked in time, the
- * shift aborts honestly — the old assignment remains REVOKING for the sweep/
- * sync machinery and no new config is issued.
+ * Real GeoShift / RouteShift switch — make-before-break:
+ *  1. Provision the new peer on the target gateway and wait for agent ACTIVE
+ *     (the normal connect flow only returns config after confirmation).
+ *  2. Only then queue revocation of the device's previous peer(s), durably.
+ * If step 1 fails/times out, the old peer is untouched and no config is
+ * issued. (The previous revoke-first flow aborted with
+ * GEOSHIFT_REVOKE_TIMEOUT; it is retained only as a documented fallback
+ * behaviour if make-before-break is disabled by policy in future.)
  */
 export async function initiateGeoShift({userId, request}) {
   if (!userId) throw fail(401, 'UNAUTHORIZED', 'Authentication required');
-  const {deviceId, clientPublicKey, toCountry} = request;
+  const {deviceId, clientPublicKey, toCountry, gatewayId, ownership, exitId} = request;
   await assertOwnedActiveDeviceWithKey(userId, deviceId, clientPublicKey);
 
-  const existing = await findNonTerminalAssignmentForDevice(deviceId);
-  if (existing) {
+  const connection = await createConnectionSession({
+    userId,
+    body: {
+      deviceId, mode: 'everyday',
+      region: gatewayId ? undefined : toCountry,
+      gatewayId, ownership, exitId,
+      clientPublicKey,
+    },
+  });
+
+  // Step 2: revoke previous peers (never the just-confirmed assignment).
+  const newAssignmentId = connection.provision?.assignmentId || null;
+  let oldPeersRevoking = 0;
+  if (newAssignmentId) {
     const pool = getPool();
     const conn = await pool.getConnection();
     try {
       await conn.beginTransaction();
-      await queueRevocationsForDevice(conn, {deviceId});
+      const queued = await queueRevocationsForDevice(conn, {deviceId, exceptAssignmentId: newAssignmentId});
+      oldPeersRevoking = queued.length;
       await conn.commit();
     } catch (e) {
       await conn.rollback().catch(() => {});
-      throw e;
+      // The new tunnel config is already valid; revocation is durable via
+      // the sweep/sync machinery. Surface honestly instead of failing the
+      // completed switch.
+      console.warn('[geoshift] post-switch revocation queue failed', e.code || e.message);
     } finally {
       conn.release();
     }
-    const deadline = Date.now() + env.gateway.provisionTimeoutMs + 10000;
-    for (;;) {
-      const current = await findNonTerminalAssignmentForDevice(deviceId);
-      if (!current || current.status === 'REVOKED') break;
-      if (Date.now() >= deadline) {
-        throw fail(503, 'GEOSHIFT_REVOKE_TIMEOUT', 'Previous gateway peer revocation was not confirmed in time; GeoShift aborted and no new configuration was issued');
-      }
-      await new Promise((r) => setTimeout(r, 500));
-    }
   }
 
-  const connection = await createConnectionSession({
-    userId,
-    body: {deviceId, mode: 'everyday', region: toCountry, clientPublicKey},
-  });
   return {
     success: true,
-    requestedCountry: toCountry,
+    requestedCountry: toCountry || null,
+    requestedGatewayId: gatewayId || null,
     currentCountry: connection.server.countryCode,
+    currentGatewayId: connection.server.id,
+    oldPeersRevoking,
     connection,
   };
 }

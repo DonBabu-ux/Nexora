@@ -16,6 +16,9 @@ import {
 } from '../devices/deviceRegistration';
 
 export default function ProfileScreen({navigation}: any) {
+  const mode = useAuthStore((s) => s.mode);
+  const isGuest = mode === 'guest';
+  const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
   const [me, setMe] = useState<any>(null);
   const [devices, setDevices] = useState<RegisteredDevice[]>([]);
@@ -24,6 +27,12 @@ export default function ProfileScreen({navigation}: any) {
   const [busyId, setBusyId] = useState('');
 
   const loadAll = useCallback(async () => {
+    if (isGuest) {
+      setMe(null);
+      setDevices([]);
+      setErr('');
+      return;
+    }
     setErr('');
     try {
       const [meRes, devs] = await Promise.all([
@@ -35,7 +44,7 @@ export default function ProfileScreen({navigation}: any) {
     } catch (e: any) {
       setErr(e.message || 'Failed to load profile');
     }
-  }, []);
+  }, [isGuest]);
 
   useEffect(() => { loadAll(); }, [loadAll]);
 
@@ -88,13 +97,33 @@ export default function ProfileScreen({navigation}: any) {
     );
   }
 
+  if (isGuest) {
+    return (
+      <Screen>
+        <Card>
+          <Title>Guest session</Title>
+          <Body style={{marginTop:8}}>
+            You are browsing Kenya Konnect without an account. Account details, registered devices,
+            subscriptions and billing require sign-in.
+          </Body>
+          <Button title="Create account" onPress={() => { logout().catch(() => {}); }} />
+          <Button title="Log in" variant="ghost" onPress={() => { logout().catch(() => {}); }} />
+        </Card>
+        <Card>
+          <Button title="Exit guest mode" variant="danger" onPress={() => { logout().catch(() => {}); }} />
+        </Card>
+      </Screen>
+    );
+  }
+
   return (
     <Screen>
       <Card>
         <Title>Profile</Title>
         {err ? <Text style={{color:'#fca5a5', marginTop:8}}>{err}</Text> : null}
         {msg ? <Text style={{color:'#9be8da', marginTop:8}}>{msg}</Text> : null}
-        <Body style={{marginTop:10}}>Email: {me?.user?.email || '—'}</Body>
+        {me?.user?.displayName || user?.displayName ? <Body style={{marginTop:10}}>Name: {me?.user?.displayName || user?.displayName}</Body> : null}
+        <Body style={{marginTop:10}}>Email: {me?.user?.email || user?.email || '—'}</Body>
         <Body>Plan: {me?.plan?.name || me?.user?.planTier || 'Essential'} ({me?.user?.billingStatus || 'none'})</Body>
       </Card>
       <Card>

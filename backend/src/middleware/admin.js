@@ -2,6 +2,15 @@ import { getPool } from '../config/db.js';
 
 const LEVEL = { user: 0, support: 1, operator: 2, admin: 3 };
 
+export async function loadUserRole(userId) {
+  if (!userId) return 'user';
+  const pool = getPool();
+  const [rows] = await pool.query('SELECT role, status FROM vpn_users WHERE id = ? LIMIT 1', [userId]);
+  const user = rows[0];
+  if (!user || user.status !== 'active') return null;
+  return user.role || 'user';
+}
+
 export function requireRole(minRole) {
   const min = LEVEL[minRole] ?? 99;
   return async function roleGuard(req, res, next) {

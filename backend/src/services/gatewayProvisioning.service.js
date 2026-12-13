@@ -35,6 +35,17 @@ export function mapServerRow(row) {
     agentVersion: row.agent_version || null,
     agentStatus: row.agent_status || 'unknown',
     lastAgentSeenAt: row.last_agent_seen_at || null,
+    ownershipType: row.ownership_type || 'managed',
+    ownerUserId: row.owner_user_id || null,
+    visibility: row.visibility || 'public',
+    displayName: row.display_name || null,
+    registrationStatus: row.registration_status || 'verified',
+    verifiedAt: row.verified_at || null,
+    role: row.role || 'both',
+    linkWgPublicKey: row.link_wg_public_key || null,
+    linkEndpoint: row.link_endpoint || null,
+    linkWgInterface: row.link_wg_interface || null,
+    locationId: row.location_id || null,
   };
 }
 
@@ -109,7 +120,7 @@ export async function revokeGatewayCredential({serverId, credentialId}, poolOver
 
 // ---------- Assignment / operation primitives (call within a transaction) ----------
 
-async function insertOperation(conn, {serverId, assignmentId, type, payload}) {
+export async function insertOperation(conn, {serverId, assignmentId, type, payload}) {
   const operationId = newId();
   await conn.query(
     `INSERT INTO gateway_operations (id, server_id, assignment_id, type, contract_version, status, payload_json, expires_at)
@@ -119,7 +130,7 @@ async function insertOperation(conn, {serverId, assignmentId, type, payload}) {
   return operationId;
 }
 
-async function insertAssignmentWithProvision(conn, {userId, deviceId, publicKey, server}) {
+async function insertAssignmentWithProvision(conn, {userId, deviceId, publicKey, server, exitId = null}) {
   // Optimistic scan WITHOUT FOR UPDATE: locking the server's assignment
   // index range here gap-locks concurrent allocations into deadlocks.
   // Correctness comes from the generated unique address/key slots plus the
@@ -135,16 +146,24 @@ async function insertAssignmentWithProvision(conn, {userId, deviceId, publicKey,
   if (!tunnelIp) throw fail(503, 'NO_FREE_TUNNEL_ADDRESS', 'No free tunnel addresses remain in this gateway address pool');
 
   const payload = validatePeerPayload(
-    {publicKey, tunnelAddress: `${tunnelIp}/32`, wgInterface: server.wgInterface || 'wg0'},
+    {publicKey, tunnelAddress: `${tunnelIp}/32`, wgInterface: server.wgInterface || 'wg0', ...(exitId ? {exitId} : {})},
     {addressPoolCidr: server.addressPoolCidr || '10.66.0.0/24', wgInterface: server.wgInterface || 'wg0'},
   );
   const assignmentId = newId();
   // Assignment must exist before its operation (FK gateway_operations.assignment_id).
-  await conn.query(
-    `INSERT INTO gateway_peer_assignments (id, user_id, device_id, server_id, public_key, tunnel_address, status, operation_id)
-     VALUES (?, ?, ?, ?, ?, ?, 'PENDING', NULL)`,
-    [assignmentId, userId, deviceId, server.id, publicKey, payload.tunnelAddress],
-  );
+  if (exitId) {
+    await conn.query(
+      `INSERT INTO gateway_peer_assignments (id, user_id, device_id, server_id, public_key, tunnel_address, status, operation_id, exit_id)
+       VALUES (?, ?, ?, ?, ?, ?, 'PENDING', NULL, ?)`,
+      [assignmentId, userId, deviceId, server.id, publicKey, payload.tunnelAddress, exitId],
+    );
+  } else {
+    await conn.query(
+      `INSERT INTO gateway_peer_assignments (id, user_id, device_id, server_id, public_key, tunnel_address, status, operation_id)
+       VALUES (?, ?, ?, ?, ?, ?, 'PENDING', NULL)`,
+      [assignmentId, userId, deviceId, server.id, publicKey, payload.tunnelAddress],
+    );
+  }
   const operationId = await insertOperation(conn, {
     serverId: server.id, assignmentId, type: 'PROVISION_PEER', payload,
   });
@@ -219,15 +238,16 @@ export async function queueRevokeForAssignment(conn, assignment) {
  * assignments already REVOKING keep their existing queued revoke operation.
  * Undispatched PROVISION_PEER operations are failed in place (never pulled).
  */
-export async function queueRevocationsForDevice(conn, {deviceId}) {
+export async function queueRevocationsForDevice(conn, {deviceId, exceptAssignmentId = null}) {
   const [rows] = await conn.query(
     `SELECT * FROM gateway_peer_assignments
      WHERE device_id = ? AND status IN ('PENDING','PROVISIONING','ACTIVE','UNKNOWN','REVOKING')
      FOR UPDATE`,
     [deviceId],
   );
+  const targets = exceptAssignmentId ? rows.filter((r) => r.id !== exceptAssignmentId) : rows;
   const operationIds = [];
-  for (const assignment of rows) {
+  for (const assignment of targets) {
     await conn.query(
       `UPDATE gateway_operations SET status = 'FAILED', last_error = 'superseded by device revocation'
        WHERE assignment_id = ? AND type = 'PROVISION_PEER' AND status = 'PENDING'`,
@@ -255,7 +275,7 @@ export async function queueRevocationsForDevice(conn, {deviceId}) {
  * against real MySQL in M3.7). Returns {assignment, reused}.
  */
 const RETRYABLE_CODES = new Set(['ER_DUP_ENTRY', 'ER_LOCK_DEADLOCK', 'ER_LOCK_WAIT_TIMEOUT']);
-export async function createProvisionRequest({userId, deviceId, publicKey, server}, poolOverride) {
+export async function createProvisionRequest({userId, deviceId, publicKey, server, exitId = null, allowParallelAssignment = false}, poolOverride) {
   const pool = poolOf(poolOverride);
   let lastErr;
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -263,14 +283,19 @@ export async function createProvisionRequest({userId, deviceId, publicKey, serve
     try {
       await conn.beginTransaction();
       const existing = await selectNonTerminalAssignment(conn, deviceId);
-      if (existing) {
-        if (existing.public_key !== publicKey) {
-          throw fail(409, 'PEER_ROTATION_IN_PROGRESS', 'This device has a peer provisioned for a different key; revoke the old device identity first');
-        }
+      if (existing && existing.public_key !== publicKey) {
+        throw fail(409, 'PEER_ROTATION_IN_PROGRESS', 'This device has a peer provisioned for a different key; revoke the old device identity first');
+      }
+      // Reuse only same-server assignments. With allowParallelAssignment
+      // (make-before-break switching), an existing assignment on another
+      // server stays alive until the caller revokes it after this one is
+      // ACTIVE; generated slots are per-server so both can coexist.
+      const exitMatches = !exitId || !existing.exit_id || existing.exit_id === exitId;
+      if (existing && (!allowParallelAssignment || existing.server_id === server.id) && exitMatches) {
         await conn.commit();
         return {assignment: existing, reused: true};
       }
-      const created = await insertAssignmentWithProvision(conn, {userId, deviceId, publicKey, server});
+      const created = await insertAssignmentWithProvision(conn, {userId, deviceId, publicKey, server, exitId});
       await conn.commit();
       return {assignment: created.assignment, reused: false};
     } catch (e) {
@@ -362,6 +387,33 @@ export async function handleOperationAck({serverId, operationId, result, errorCo
       `UPDATE gateway_operations SET status = ?, acked_at = NOW(), last_error = ? WHERE id = ?`,
       [result, ackError, op.id],
     );
+
+    // RouteShift multi-hop link operations carry no peer assignment; their
+    // ack updates gateway_links directly (active once both sides ack).
+    const opPayload = typeof op.payload_json === 'string' ? JSON.parse(op.payload_json || '{}') : (op.payload_json || {});
+    if (op.type === 'PROVISION_PEER' && opPayload.purpose === 'multihop-link' && opPayload.linkId) {
+      const [linkRows] = await conn.query('SELECT * FROM gateway_links WHERE id = ? LIMIT 1 FOR UPDATE', [opPayload.linkId]);
+      const link = linkRows[0];
+      if (link) {
+        if (result === 'SUCCEEDED') {
+          if (link.entry_server_id === serverId) await conn.query('UPDATE gateway_links SET entry_acked_at = NOW() WHERE id = ?', [link.id]);
+          if (link.exit_server_id === serverId) await conn.query('UPDATE gateway_links SET exit_acked_at = NOW() WHERE id = ?', [link.id]);
+          const [fresh] = await conn.query('SELECT entry_acked_at, exit_acked_at FROM gateway_links WHERE id = ? LIMIT 1', [link.id]);
+          const both = fresh[0]?.entry_acked_at && fresh[0]?.exit_acked_at;
+          await conn.query(
+            `UPDATE gateway_links SET status = ?, last_error = ? WHERE id = ?`,
+            [both ? 'active' : 'pending', both ? null : link.last_error, link.id],
+          );
+        } else {
+          await conn.query(
+            `UPDATE gateway_links SET status = 'failed', last_error = ? WHERE id = ?`,
+            [ackError, link.id],
+          );
+        }
+      }
+      await conn.commit();
+      return {duplicate: false, operationStatus: result, assignmentStatus: null, linkId: opPayload.linkId};
+    }
 
     let assignmentStatus = null;
     if (op.assignment_id) {

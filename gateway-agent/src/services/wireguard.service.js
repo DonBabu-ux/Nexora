@@ -12,18 +12,20 @@ const execFileAsync = promisify(execFile);
  */
 export class MockWireGuard {
   constructor() {
-    this.peers = new Map(); // publicKey -> {publicKey, allowedIps:Set<string>}
+    this.peers = new Map(); // publicKey -> {publicKey, allowedIps:Set<string>, wgInterface, exitId, purpose, linkId}
+    this.linkPeers = new Map();
   }
 
-  async provision({publicKey, tunnelAddress}) {
-    const existing = this.peers.get(publicKey);
-    if (existing) existing.allowedIps = new Set([tunnelAddress]);
-    else this.peers.set(publicKey, {publicKey, allowedIps: new Set([tunnelAddress])});
+  async provision({publicKey, tunnelAddress, wgInterface = 'wg0', exitId, purpose, linkId}) {
+    const target = purpose === 'multihop-link' ? this.linkPeers : this.peers;
+    const existing = target.get(publicKey);
+    const entry = {publicKey, allowedIps: new Set([tunnelAddress]), wgInterface, exitId: exitId || null, purpose: purpose || 'client', linkId: linkId || null};
+    target.set(publicKey, entry);
     return {applied: true, alreadyPresent: !!existing};
   }
 
-  async revoke({publicKey}) {
-    const existed = this.peers.delete(publicKey);
+  async revoke({publicKey, purpose}) {
+    const existed = this.peers.delete(publicKey) || this.linkPeers.delete(publicKey);
     return {applied: true, alreadyPresent: !existed};
   }
 
@@ -31,6 +33,16 @@ export class MockWireGuard {
     return [...this.peers.values()]
       .map((p) => ({publicKey: p.publicKey, allowedIps: [...p.allowedIps]}))
       .sort((a, b) => a.publicKey.localeCompare(b.publicKey));
+  }
+
+  async listLinkPeers() {
+    return [...this.linkPeers.values()]
+      .map((p) => ({publicKey: p.publicKey, allowedIps: [...p.allowedIps], wgInterface: p.wgInterface, linkId: p.linkId}))
+      .sort((a, b) => a.publicKey.localeCompare(b.publicKey));
+  }
+
+  async getPublicKey() {
+    return Buffer.alloc(32, 7).toString('base64');
   }
 
   async interfaceUp() {
@@ -71,16 +83,27 @@ export class SystemWireGuard {
     });
   }
 
-  async provision({publicKey, tunnelAddress}) {
+  async provision({publicKey, tunnelAddress, wgInterface}) {
     assertPeerArgs({publicKey, tunnelAddress});
-    await this.run(this.commandPrefix[0], [...this.commandPrefix.slice(1), 'set', this.wgInterface, 'peer', publicKey, 'allowed-ips', tunnelAddress]);
+    const iface = wgInterface || this.wgInterface;
+    if (!WG_INTERFACE_RE.test(iface)) throw new Error('invalid WireGuard interface name');
+    await this.run(this.commandPrefix[0], [...this.commandPrefix.slice(1), 'set', iface, 'peer', publicKey, 'allowed-ips', tunnelAddress]);
     return {applied: true};
   }
 
-  async revoke({publicKey}) {
+  async revoke({publicKey, wgInterface}) {
     assertPeerArgs({publicKey});
-    await this.run(this.commandPrefix[0], [...this.commandPrefix.slice(1), 'set', this.wgInterface, 'peer', publicKey, 'remove']);
+    const iface = wgInterface || this.wgInterface;
+    if (!WG_INTERFACE_RE.test(iface)) throw new Error('invalid WireGuard interface name');
+    await this.run(this.commandPrefix[0], [...this.commandPrefix.slice(1), 'set', iface, 'peer', publicKey, 'remove']);
     return {applied: true};
+  }
+
+  async getPublicKey() {
+    const {stdout} = await this.run(this.commandPrefix[0], [...this.commandPrefix.slice(1), 'show', this.wgInterface, 'public-key']);
+    const key = String(stdout || '').trim();
+    if (!WG_KEY_RE.test(key)) throw new Error('wg show public-key returned an invalid key');
+    return key;
   }
 
   async listPeers() {

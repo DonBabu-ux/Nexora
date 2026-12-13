@@ -11,12 +11,26 @@ import {
 } from '../validators/gateway.validator.js';
 import {pullNextOperation, handleOperationAck} from '../services/gatewayProvisioning.service.js';
 import {registerGateway, recordHeartbeat, applySyncReport, reportStatus} from '../services/gatewaySync.service.js';
+import {enrolSchema, consumeEnrollment} from '../services/gatewayOwnership.service.js';
+import rateLimit from 'express-rate-limit';
 
 // Agent-facing API. Mounted at /api/v1/gateway-agent/v1.
 // Every route requires a verified per-gateway HMAC credential
 // (see middleware/gatewayAgentAuth.js); req.gateway.serverId is the ONLY
 // trusted gateway identity. No user-JWT routes live here.
 const router = Router();
+
+// One-time enrolment exchange (RouteShift Phase 4). Deliberately registered
+// BEFORE requireGatewayAuth: the agent has no credential yet. Authentication
+// is the hashed single-use enrolment secret + Ed25519 enrolment signature.
+// HTTPS-only in production is enforced by deployment (and the agent refuses
+// cleartext enrolment off-loopback).
+const enrolLimiter = rateLimit({windowMs: 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false});
+router.post('/enrol', enrolLimiter, asyncHandler(async (req, res) => {
+  const body = parseBody(enrolSchema, req);
+  const result = await consumeEnrollment(body);
+  res.status(201).json({operation: 'ENROLL', ...result});
+}));
 
 router.use(requireGatewayAuth);
 

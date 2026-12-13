@@ -222,8 +222,46 @@ release notes are provided so the operator can execute them.
 
 ### 5.5 Final measured results
 
-*(filled in from the authoritative CI run — see the "CI verification" table
-below)*
+**CI run `49102024994`** (commit `b90be4b`, x86-64 GitHub runner, `master`):
+https://github.com/DonBabu-ux/Nexora/actions/runs/49102024994 — **conclusion: success**
+
+| CI step | Result |
+|---|---|
+| Prepare release signing key | **success** — no `ANDROID_KEYSTORE_BASE64` secret configured, so the bundled test-only keystore was used (warning annotation emitted) |
+| Clean Android build (`gradle clean`) | **success** |
+| Build debug APK (Metro development build) | **success** |
+| Build release APK (bundled JavaScript, no Metro required) | **success** — `createBundleReleaseJsAndAssets` ran and wrote `index.android.bundle`; `mergeReleaseAssets`, `validateSigningRelease`, `packageRelease` all succeeded |
+| Verify release APK bundle | **success** — `assets/index.android.bundle` present; **no** `localhost:8081` inside the bundle; `apksigner verify` passed; debug APK confirmed to have no bundle |
+| Upload artifacts | **success** — `NEXORA-debug-apk`, `NEXORA-release-apk` |
+| Publish APK to GitHub Release | **success** — asset `NEXORA.apk` on `releases/tag/latest` |
+
+**Published artefact, downloaded and inspected independently:**
+
+| Property | Measured value |
+|---|---|
+| Release asset | `NEXORA.apk`, 24,945,550 bytes (24.9 MB) |
+| JS bundle | `assets/index.android.bundle` — **present**, 1,121,444 bytes (Hermes bytecode) |
+| Dev-server URL inside bundle | **absent** (`localhost:8081` → `False`) |
+| ABIs | `arm64-v8a` only |
+| ZIP integrity | **OK** (`testzip()` → `None`) |
+| Signature | v2/v3 signing block present; `apksigner verify` passed in CI |
+
+**Failure encountered and fixed during verification:** the first release build
+failed at `:app:lintVitalRelease` (release builds run lint, debug builds do
+not). Lint flagged the three `<domain>` entries of the pre-existing
+`network_security_config.xml` as missing `includeSubdomains`. Fixed in commit
+`b90be4b` (`includeSubdomains="false"`); the next run built, verified and
+published successfully.
+
+**Local (this environment) measured results:**
+
+| Check | Result |
+|---|---|
+| Metro dev server | **PASS** — `npx react-native start --port 8081` in `frontend/`; `/status` → `packager-status:running` |
+| Dev bundle over the exact app URL | **PASS** — `http://localhost:8081/index.bundle?platform=android&dev=true` → 6,938,038 bytes, contains the `NexoraMobile` registration |
+| Production bundle generation | **PASS** — `npx react-native bundle --platform android --dev false --entry-file index.js` → 1,198,254 bytes, `__DEV__=false`, **0** occurrences of `localhost:8081`, 6 drawable assets copied (react-navigation back icons) |
+| Gradle configuration after the signing changes | **PASS** — `:app:properties` → BUILD SUCCESSFUL (an earlier iteration failed with `Could not get unknown property 'releaseStoreFileValue'`; script-local variables are not visible inside script methods, so the values are now exposed as `ext` properties) |
+| Local release APK packaging | **not performed** — this host is arm64 and Google ships x86-64 AAPT2/Hermes binaries; the local build uses qemu wrappers for AAPT2/Hermes and the full APK packaging is validated by the x86-64 CI runner instead |
 
 ---
 

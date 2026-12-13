@@ -99,7 +99,7 @@ export async function registerGateway({serverId, agentVersion, wgInterface, addr
   };
 }
 
-export async function recordHeartbeat({serverId, agentVersion, wgInterface, interfaceUp, peerCount, metrics}, poolOverride) {
+export async function recordHeartbeat({serverId, agentVersion, wgInterface, interfaceUp, peerCount, metrics, exits}, poolOverride) {
   const pool = poolOverride || getPool();
   await pool.query(
     `INSERT INTO gateway_agent_heartbeats (id, server_id, agent_version, wg_interface, interface_up, peer_count)
@@ -117,6 +117,14 @@ export async function recordHeartbeat({serverId, agentVersion, wgInterface, inte
        VALUES (?, ?, ?, ?, ?, ?, NOW())`,
       [serverId, interfaceUp ? 'healthy' : 'degraded', metrics.cpuPct ?? null, metrics.memPct ?? null, peerCount || 0, metrics.latencyMs ?? null],
     );
+  }
+  if (Array.isArray(exits) && exits.length) {
+    try {
+      const {reportExitsFromAgent} = await import('./gatewayExits.service.js');
+      await reportExitsFromAgent(serverId, exits, pool);
+    } catch (e) {
+      if (!e || !['ER_NO_SUCH_TABLE', 'ER_BAD_FIELD_ERROR'].includes(e.code)) throw e;
+    }
   }
   return {ok: true, serverId};
 }
@@ -220,6 +228,17 @@ export async function applySyncReport({serverId, wgInterface, peers}, poolOverri
       'UPDATE vpn_servers SET last_agent_seen_at = NOW(), agent_status = \'online\', updated_at = NOW() WHERE id = ?',
       [serverId],
     );
+    // RouteShift Phase 4: a successful signed sync (interface already matched
+    // above) completes technical verification for a pending private gateway.
+    try {
+      await conn.query(
+        `UPDATE vpn_servers SET registration_status = 'verified', verified_at = NOW()
+         WHERE id = ? AND ownership_type = 'private' AND registration_status = 'pending_verification'`,
+        [serverId],
+      );
+    } catch (e) {
+      if (!e || !['ER_BAD_FIELD_ERROR'].includes(e.code)) throw e;
+    }
     await conn.commit();
     return {
       syncRunId,

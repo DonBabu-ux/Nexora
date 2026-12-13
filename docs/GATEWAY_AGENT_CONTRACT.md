@@ -1,4 +1,4 @@
-# NEXORA Gateway-Agent Contract — v1
+# Kenya Konnect Gateway-Agent Contract — v1
 
 Status: M3 local implementation. Mocked WireGuard driver is used for local
 tests; a real tunnel is **not** claimed until validated on a provisioned
@@ -10,7 +10,7 @@ gateway + physical Android device (M3.6).
 React Native Android
         |  HTTPS (user JWT)
         v
-NEXORA Control Plane (Node.js/Express, MySQL)   <- never carries VPN traffic
+Kenya Konnect Control Plane (Node.js/Express, MySQL)   <- never carries VPN traffic
         |  DB-backed operation queue (gateway_operations)
         v
 Gateway Agent (on the gateway host, pull model)

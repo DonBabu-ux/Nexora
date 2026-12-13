@@ -1,8 +1,8 @@
-# NEXORA Refund Policy
+# Kenya Konnect Refund Policy
 
 Last updated: 2026-06-10
 
-This policy explains how NEXORA handles refunds for paid plans.
+This policy explains how Kenya Konnect handles refunds for paid plans.
 
 ## 1. General
 - Subscriptions are activated only after verified payment confirmation.

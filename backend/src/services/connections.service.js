@@ -12,11 +12,21 @@ import {
   isGatewayAgentEligible,
   waitForAssignmentActive,
 } from './gatewayProvisioning.service.js';
+import {createMultiHopRoute} from './gatewayLinks.service.js';
+import {assertExitSelectable} from './gatewayExits.service.js';
 
 export const connectSchema = z.object({
   deviceId: z.string().min(1),
   mode: z.enum(['everyday', 'fortress', 'maxPrivacy', 'economy']).default('everyday'),
   region: z.string().length(2).optional(),
+  // RouteShift explicit selection (all optional; validated server-side).
+  gatewayId: z.string().min(1).max(64).optional(),
+  ownership: z.enum(['managed', 'private']).optional(),
+  exitId: z.string().min(1).max(64).optional(),
+  multiHop: z.object({
+    entryGatewayId: z.string().min(1).max(64),
+    exitGatewayId: z.string().min(1).max(64),
+  }).strict().optional(),
   // Client-generated WireGuard public key (private key stays on device)
   clientPublicKey: z.string().regex(/^[A-Za-z0-9+/]{43}=$/, 'clientPublicKey must be a WireGuard public key'),
 });
@@ -95,7 +105,13 @@ function sessionResponse({sessionId, sessionStatus, body, server, address, tunne
   });
   return {
     session: {id: sessionId, status: sessionStatus, mode: body.mode},
-    server: {id: server.id, name: server.name, countryCode: server.countryCode, city: server.city, endpoint},
+    server: {
+      id: server.id, name: server.name, countryCode: server.countryCode, city: server.city, endpoint,
+      ownership: server.ownershipType || server.ownership || 'managed',
+      label: server.label || null,
+      routingScore: server.routingScore ?? null,
+      scoreBreakdown: server.scoreBreakdown ?? null,
+    },
     tunnel: {address: tunnelAddress, dns, mtu: 1280, keepaliveSeconds: 25},
     provision,
     // Client-side WireGuard config template (private key must be inserted on device only)
@@ -112,7 +128,34 @@ function sessionResponse({sessionId, sessionStatus, body, server, address, tunne
  *        | {kind:'timeout'|'failed', server, tunnelAddress, assignmentId, lastError}
  */
 async function resolveViaAgent({userId, body}) {
+  // RouteShift multi-hop: provision the client peer on the ENTRY gateway
+  // only once the entry<->exit link is ACTIVE (fail-closed inside).
+  if (body.multiHop) {
+    const route = await createMultiHopRoute({
+      userId,
+      deviceId: body.deviceId,
+      publicKey: body.clientPublicKey,
+      entryGatewayId: body.multiHop.entryGatewayId,
+      exitGatewayId: body.multiHop.exitGatewayId,
+      exitId: body.exitId || null,
+    });
+    const waited = route.assignment.status === 'ACTIVE'
+      ? route.assignment
+      : await waitForAssignmentActive(route.assignmentId);
+    const tunnelAddress = waited.tunnel_address || waited.tunnelAddress || route.assignment.tunnel_address || route.assignment.tunnelAddress;
+    if (waited.status === 'ACTIVE') {
+      return {
+        kind: 'active', server: route.entryServer, tunnelAddress, assignmentId: route.assignmentId,
+        multiHop: {linkId: route.linkId, exitGatewayId: route.exitServerId, routeAssignmentId: route.routeAssignmentId},
+        exitId: body.exitId || null,
+      };
+    }
+    if (waited.timeout) return {kind: 'timeout', server: route.entryServer, tunnelAddress, assignmentId: route.assignmentId};
+    return {kind: 'failed', server: route.entryServer, tunnelAddress, assignmentId: route.assignmentId, lastError: waited.last_error || null};
+  }
+
   const existing = await findNonTerminalAssignmentForDevice(body.deviceId);
+  let switching = false;
   if (existing) {
     if (existing.public_key !== body.clientPublicKey) {
       throw fail(409, 'PEER_ROTATION_IN_PROGRESS', 'This device has a peer provisioned for a different key; revoke the old device identity first');
@@ -122,25 +165,40 @@ async function resolveViaAgent({userId, body}) {
       throw fail(503, 'GATEWAY_NOT_CONFIGURED', 'Gateway for the existing peer assignment is missing WireGuard configuration');
     }
     const tunnelAddress = existing.tunnel_address;
-    if (existing.status === 'ACTIVE') {
-      return {kind: 'active', server, tunnelAddress, assignmentId: existing.id};
+    const targetMismatch = Boolean(
+      (body.gatewayId && body.gatewayId !== existing.server_id) ||
+      (body.region && server.countryCode && server.countryCode !== body.region) ||
+      (body.exitId && existing.exit_id && existing.exit_id !== body.exitId),
+    );
+    if (targetMismatch) {
+      // Make-before-break: provision on the new target first (parallel
+      // assignment); the caller (GeoShift/switch) revokes the old peer only
+      // after this connect returns ACTIVE.
+      switching = true;
+    } else {
+      if (existing.status === 'ACTIVE') {
+        return {kind: 'active', server, tunnelAddress, assignmentId: existing.id, exitId: existing.exit_id || null};
+      }
+      if (existing.status === 'REVOKING') {
+        throw fail(409, 'PEER_ROTATION_IN_PROGRESS', 'Peer revocation is in progress for this device; retry shortly');
+      }
+      const waited = await waitForAssignmentActive(existing.id);
+      if (waited.status === 'ACTIVE') {
+        return {kind: 'active', server, tunnelAddress, assignmentId: existing.id, exitId: existing.exit_id || null};
+      }
+      if (waited.timeout) {
+        return {kind: 'timeout', server, tunnelAddress, assignmentId: existing.id};
+      }
+      // FAILED/REVOKED: slot released; fall through to a fresh allocation.
     }
-    if (existing.status === 'REVOKING') {
-      throw fail(409, 'PEER_ROTATION_IN_PROGRESS', 'Peer revocation is in progress for this device; retry shortly');
-    }
-    const waited = await waitForAssignmentActive(existing.id);
-    if (waited.status === 'ACTIVE') {
-      return {kind: 'active', server, tunnelAddress, assignmentId: existing.id};
-    }
-    if (waited.timeout) {
-      return {kind: 'timeout', server, tunnelAddress, assignmentId: existing.id};
-    }
-    // FAILED/REVOKED: slot released; fall through to a fresh allocation.
   }
 
   const server = await getRecommendedServer(body.mode, body.region, {
     agentEligible: true,
     heartbeatMaxAgeSeconds: env.gateway.heartbeatMaxAgeSeconds,
+    userId,
+    ownership: body.ownership || 'auto',
+    gatewayId: body.gatewayId || undefined,
   });
   if (!server) {
     throw fail(503, 'GATEWAY_AGENT_UNAVAILABLE', 'No gateway with a confirmed-online agent is available. Configure/online a gateway agent first.');
@@ -152,17 +210,20 @@ async function resolveViaAgent({userId, body}) {
     throw fail(503, 'GATEWAY_AGENT_UNAVAILABLE', 'No online gateway agent is available for this gateway. Provisioning cannot be confirmed, so no tunnel configuration will be issued.');
   }
 
+  if (body.exitId) await assertExitSelectable(null, server.id, body.exitId);
   const created = await createProvisionRequest({
     userId, deviceId: body.deviceId, publicKey: body.clientPublicKey, server,
+    exitId: body.exitId || null,
+    allowParallelAssignment: switching,
   });
   const assignmentId = created.assignment.id;
   const tunnelAddress = created.assignment.tunnelAddress || created.assignment.tunnel_address;
   if (created.assignment.status === 'ACTIVE') {
-    return {kind: 'active', server, tunnelAddress, assignmentId};
+    return {kind: 'active', server, tunnelAddress, assignmentId, switching, exitId: body.exitId || null};
   }
   const waited = await waitForAssignmentActive(assignmentId);
   if (waited.status === 'ACTIVE') {
-    return {kind: 'active', server, tunnelAddress, assignmentId};
+    return {kind: 'active', server, tunnelAddress, assignmentId, switching, exitId: body.exitId || null};
   }
   if (waited.timeout) {
     return {kind: 'timeout', server, tunnelAddress, assignmentId};
@@ -225,7 +286,12 @@ export async function createConnectionSession({userId, body}) {
       body,
       server,
       tunnelAddress,
-      provision: {mode: 'agent', assignmentId, status: 'ACTIVE'},
+      provision: {
+        mode: 'agent', assignmentId, status: 'ACTIVE',
+        ...(outcome.exitId ? {exitId: outcome.exitId} : {}),
+        ...(outcome.switching ? {switching: true} : {}),
+        ...(outcome.multiHop ? {multiHop: outcome.multiHop} : {}),
+      },
     });
   }
 
@@ -233,7 +299,12 @@ export async function createConnectionSession({userId, body}) {
   // template from a configured server row with NO peer provisioning. The
   // session stays 'pending' because nothing was provisioned or confirmed.
   // Migration/dev aid only — agent mode is the default.
-  const server = await getRecommendedServer(body.mode, body.region);
+  const server = await getRecommendedServer(body.mode, body.region, {
+    userId,
+    ownership: body.ownership || 'auto',
+    gatewayId: body.gatewayId || undefined,
+    intelligent: false,
+  });
   if (!server) {
     throw fail(503, 'NO_GATEWAY_AVAILABLE', 'No active gateway available. Configure a gateway server first.');
   }

@@ -5,6 +5,7 @@ import {Screen} from '../../components/common/Screen';
 import {Card} from '../../components/cards/Card';
 import {Title, Body, H2} from '../../components/common/Text';
 import {Button} from '../../components/buttons/Button';
+import {useAuthStore} from '../../store/authStore';
 import {colors} from '../../theme';
 
 const CHECK_LABELS: Record<string, string> = {
@@ -33,6 +34,8 @@ function statusColor(s: string) {
 }
 
 export default function SecurityScreen() {
+  const sessionMode = useAuthStore((s) => s.mode);
+  const isGuest = sessionMode === 'guest';
   const [diag, setDiag] = useState<any>(null);
   const [mode, setMode] = useState<string>('everyday');
   const [policy, setPolicy] = useState<any>(null);
@@ -42,6 +45,12 @@ export default function SecurityScreen() {
   const [loading, setLoading] = useState(true);
 
   async function load() {
+    if (isGuest) {
+      setDiag(null);
+      setLoading(false);
+      setErr('');
+      return;
+    }
     setLoading(true); setErr('');
     try {
       const [d, s] = await Promise.all([
@@ -58,6 +67,10 @@ export default function SecurityScreen() {
   useEffect(() => { load(); }, []);
 
   async function onSetMode(code: string) {
+    if (isGuest) {
+      setErr('Sign in to save protection preferences.');
+      return;
+    }
     setBusy(true); setErr(''); setMsg('');
     try {
       const res: any = await api.post('/api/v1/security/mode', {mode: code}, {auth: true});
@@ -73,7 +86,11 @@ export default function SecurityScreen() {
     <Screen>
       <Card>
         <Title>Security</Title>
-        <Body>Server-derived checks only. On-device leak probes report “not run” until the Android probes ship — nothing here is simulated.</Body>
+        {isGuest ? (
+          <Body>Guest mode: account security diagnostics and preferences require sign-in.</Body>
+        ) : (
+          <Body>Server-derived checks only. On-device leak probes report “not run” until the Android probes ship — nothing here is simulated.</Body>
+        )}
         {err ? <Text style={{color: colors.danger, marginTop: 10}}>{err}</Text> : null}
         {msg ? <Text style={{color: colors.success, marginTop: 10}}>{msg}</Text> : null}
         {diag ? (
@@ -92,7 +109,7 @@ export default function SecurityScreen() {
         ) : (
           <Body style={{marginTop: 10}}>{loading ? 'Running diagnostics…' : 'No diagnostics yet.'}</Body>
         )}
-        <Button title={loading ? 'Running…' : 'Re-run checks'} variant="ghost" onPress={load} disabled={loading} />
+        <Button title={loading ? 'Running…' : 'Re-run checks'} variant="ghost" onPress={load} disabled={loading || isGuest} />
       </Card>
 
       <Card>
@@ -103,7 +120,7 @@ export default function SecurityScreen() {
             <TouchableOpacity
               key={m.code}
               onPress={() => onSetMode(m.code)}
-              disabled={busy}
+              disabled={busy || isGuest}
               style={{
                 paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, marginRight: 8, marginBottom: 8,
                 backgroundColor: m.code === mode ? colors.accent : 'transparent',

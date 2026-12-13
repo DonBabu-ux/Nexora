@@ -13,6 +13,16 @@ export const registerGatewaySchema = strictObj({
   addressPoolCidr: z.string().max(64).optional(),
 });
 
+export const gatewayExitReportSchema = z.object({
+  label: z.string().min(1).max(128),
+  ispName: z.string().max(128).optional(),
+  countryCode: z.string().length(2).toUpperCase().optional(),
+  city: z.string().max(64).optional(),
+  publicIp: z.string().ip().optional(),
+  egressInterface: z.string().regex(WG_INTERFACE_RE).optional(),
+  capacityScore: z.number().int().min(0).max(100).optional(),
+}).strict();
+
 export const heartbeatSchema = strictObj({
   agentVersion: z.string().min(1).max(64),
   wgInterface: z.string().regex(WG_INTERFACE_RE),
@@ -21,8 +31,11 @@ export const heartbeatSchema = strictObj({
   metrics: z.object({
     cpuPct: z.number().min(0).max(100).optional(),
     memPct: z.number().min(0).max(100).optional(),
+    // Agent→control-plane round-trip sample (not client latency).
     latencyMs: z.number().min(0).optional(),
   }).strict().optional(),
+  exits: z.array(gatewayExitReportSchema).max(16).optional(),
+  reportedWgPublicKey: z.string().regex(WG_KEY_RE).optional(),
 });
 
 export const ackOperationSchema = strictObj({
@@ -124,6 +137,12 @@ const provisionPayloadSchema = strictObj({
   publicKey: z.string().regex(WG_KEY_RE),
   tunnelAddress: z.string().max(64),
   wgInterface: z.string().regex(WG_INTERFACE_RE),
+  // RouteShift Phase 5/6 optional routing annotations. The agent treats
+  // exitId as informational routing intent (host policy routing decides the
+  // egress); purpose marks gateway-to-gateway link peers vs client peers.
+  exitId: z.string().min(1).max(64).optional(),
+  purpose: z.enum(['client', 'multihop-link']).optional(),
+  linkId: z.string().min(1).max(64).optional(),
 });
 
 /**
@@ -145,7 +164,7 @@ export function validatePeerPayload(payload, {addressPoolCidr, wgInterface} = {}
     const err = new Error(`Invalid peer payload: ${parsed.error.issues.map((i) => i.message).join('; ')}`);
     err.status = 400; err.code = 'INVALID_PEER_PAYLOAD'; throw err;
   }
-  const {publicKey, tunnelAddress, wgInterface: iface} = parsed.data;
+  const {publicKey, tunnelAddress, wgInterface: iface, exitId, purpose, linkId} = parsed.data;
   if (wgInterface && iface !== wgInterface) {
     const err = new Error('Peer payload interface does not match gateway interface');
     err.status = 400; err.code = 'INTERFACE_MISMATCH'; throw err;
@@ -168,5 +187,12 @@ export function validatePeerPayload(payload, {addressPoolCidr, wgInterface} = {}
       err.status = 400; err.code = 'ADDRESS_NOT_IN_POOL'; throw err;
     }
   }
-  return {publicKey, tunnelAddress, wgInterface: iface};
+  return {
+    publicKey,
+    tunnelAddress,
+    wgInterface: iface,
+    ...(exitId ? {exitId} : {}),
+    ...(purpose ? {purpose} : {}),
+    ...(linkId ? {linkId} : {}),
+  };
 }

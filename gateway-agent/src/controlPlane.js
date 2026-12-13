@@ -8,10 +8,11 @@ const API_BASE = '/api/v1/gateway-agent/v1';
  * over the raw bytes it received). GET requests sign an empty body.
  */
 export class ControlPlaneClient {
-  constructor({baseUrl, gatewayId, secret, fetchImpl = globalThis.fetch, timeoutMs = 10000, nowFn = () => Date.now(), nonceFn = newGatewayNonce}) {
+  constructor({baseUrl, gatewayId, secret = '', fetchImpl = globalThis.fetch, timeoutMs = 10000, nowFn = () => Date.now(), nonceFn = newGatewayNonce}) {
     if (!baseUrl) throw new Error('ControlPlaneClient: baseUrl is required');
     if (!gatewayId) throw new Error('ControlPlaneClient: gatewayId is required');
-    if (!secret) throw new Error('ControlPlaneClient: secret is required');
+    // Empty secret is allowed only for the unsigned enrolment exchange;
+    // signed request() refuses to run without one.
     this.baseUrl = baseUrl.replace(/\/+$/, '');
     this.gatewayId = gatewayId;
     this.secret = secret;
@@ -19,9 +20,39 @@ export class ControlPlaneClient {
     this.timeoutMs = timeoutMs;
     this.nowFn = nowFn;
     this.nonceFn = nonceFn;
+    this.lastRoundTripMs = null;
+  }
+
+  setSecret(secret) { this.secret = secret; }
+
+  /** Unsigned one-time enrolment exchange (RouteShift Phase 4). TLS required off-loopback. */
+  async enrol(payload) {
+    const path = `${API_BASE}/enrol`;
+    const body = JSON.stringify(payload);
+    const started = this.nowFn();
+    const res = await this.fetchImpl(`${this.baseUrl}${path}`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', Accept: 'application/json'},
+      body,
+      signal: AbortSignal.timeout(this.timeoutMs),
+    });
+    this.lastRoundTripMs = Math.max(0, this.nowFn() - started);
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch { data = {raw: text}; }
+    if (!res.ok) {
+      const err = new Error(data?.error?.message || `Enrolment failed (${res.status})`);
+      err.status = res.status;
+      err.code = data?.error?.code || 'ENROLLMENT_FAILED';
+      err.data = data;
+      throw err;
+    }
+    return data;
   }
 
   async request(method, suffix, bodyObj) {
+    if (!this.secret) throw new Error('ControlPlaneClient: secret is required for signed requests');
+    const startedAt = this.nowFn();
     const path = `${API_BASE}${suffix}`;
     const body = method === 'GET' || bodyObj === undefined ? '' : JSON.stringify(bodyObj);
     const timestamp = String(Math.floor(this.nowFn() / 1000));
@@ -41,6 +72,7 @@ export class ControlPlaneClient {
       body: method === 'GET' ? undefined : body,
       signal: AbortSignal.timeout(this.timeoutMs),
     });
+    this.lastRoundTripMs = Math.max(0, this.nowFn() - startedAt);
     const text = await res.text();
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch { data = {raw: text}; }

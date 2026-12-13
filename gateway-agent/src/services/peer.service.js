@@ -1,7 +1,7 @@
 const WG_KEY_RE = /^[A-Za-z0-9+/]{43}=$/;
 const WG_INTERFACE_RE = /^[A-Za-z0-9_.-]{1,15}$/;
 const ALLOWED_TYPES = new Set(['PROVISION_PEER', 'REVOKE_PEER']);
-const ALLOWED_PAYLOAD_KEYS = new Set(['publicKey', 'tunnelAddress', 'wgInterface']);
+const ALLOWED_PAYLOAD_KEYS = new Set(['publicKey', 'tunnelAddress', 'wgInterface', 'exitId', 'purpose', 'linkId']);
 
 function invalid(code, message) {
   const err = new Error(message);
@@ -25,7 +25,7 @@ export function sanitizeErrorMessage(message) {
  * expired operation, a private-key field, an unapproved interface, a
  * non-/32 address — is rejected before any local action is taken.
  */
-export function validateOperationEnvelope(operation, {gatewayId, wgInterface, now = new Date()} = {}) {
+export function validateOperationEnvelope(operation, {gatewayId, wgInterface, linkInterface = null, now = new Date()} = {}) {
   if (!operation || typeof operation !== 'object') throw invalid('INVALID_OPERATION', 'Operation envelope must be an object');
   if (!operation.operationId || typeof operation.operationId !== 'string') throw invalid('INVALID_OPERATION', 'Operation is missing operationId');
   if (!ALLOWED_TYPES.has(operation.type)) throw invalid('INVALID_OPERATION', `Unsupported operation type: ${operation.type}`);
@@ -49,8 +49,15 @@ export function validateOperationEnvelope(operation, {gatewayId, wgInterface, no
   if (!/^\d{1,3}(\.\d{1,3}){3}\/32$/.test(payload.tunnelAddress || '') || !isValidIpv4(String(payload.tunnelAddress).slice(0, -3))) {
     throw invalid('INVALID_PAYLOAD', 'payload.tunnelAddress must be a single IPv4 /32 address');
   }
-  if (!WG_INTERFACE_RE.test(payload.wgInterface || '') || payload.wgInterface !== wgInterface) {
-    throw invalid('INTERFACE_NOT_APPROVED', `payload.wgInterface must equal this agent's interface (${wgInterface})`);
+  const approvedInterfaces = [wgInterface, linkInterface].filter(Boolean);
+  if (!WG_INTERFACE_RE.test(payload.wgInterface || '') || !approvedInterfaces.includes(payload.wgInterface)) {
+    throw invalid('INTERFACE_NOT_APPROVED', `payload.wgInterface must be this agent's interface (${approvedInterfaces.join(' or ')})`);
+  }
+  if (payload.purpose === 'multihop-link' && !payload.linkId) {
+    throw invalid('INVALID_PAYLOAD', 'multihop-link payloads must carry linkId');
+  }
+  if (payload.purpose !== undefined && payload.purpose !== 'client' && payload.purpose !== 'multihop-link') {
+    throw invalid('INVALID_PAYLOAD', 'payload.purpose must be client or multihop-link');
   }
   return {
     operationId: operation.operationId,
@@ -59,6 +66,9 @@ export function validateOperationEnvelope(operation, {gatewayId, wgInterface, no
       publicKey: payload.publicKey,
       tunnelAddress: payload.tunnelAddress,
       wgInterface: payload.wgInterface,
+      ...(payload.exitId ? {exitId: payload.exitId} : {}),
+      ...(payload.purpose ? {purpose: payload.purpose} : {}),
+      ...(payload.linkId ? {linkId: payload.linkId} : {}),
     },
   };
 }
@@ -70,17 +80,18 @@ export function validateOperationEnvelope(operation, {gatewayId, wgInterface, no
  * Validation of envelope identity happens in the caller-visible result.
  */
 export class PeerService {
-  constructor({driver, gatewayId, wgInterface}) {
+  constructor({driver, gatewayId, wgInterface, linkInterface = null}) {
     if (!driver) throw new Error('PeerService requires a WireGuard driver');
     this.driver = driver;
     this.gatewayId = gatewayId;
     this.wgInterface = wgInterface;
+    this.linkInterface = linkInterface;
   }
 
   async applyOperation(operation, {now = new Date()} = {}) {
     let validated;
     try {
-      validated = validateOperationEnvelope(operation, {gatewayId: this.gatewayId, wgInterface: this.wgInterface, now});
+      validated = validateOperationEnvelope(operation, {gatewayId: this.gatewayId, wgInterface: this.wgInterface, linkInterface: this.linkInterface, now});
     } catch (e) {
       return {result: 'FAILED', errorCode: e.code || 'INVALID_OPERATION', errorMessage: sanitizeErrorMessage(e.message)};
     }

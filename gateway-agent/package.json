@@ -9,6 +9,6 @@
   },
   "scripts": {
     "start": "node src/index.js",
-    "test": "node --test tests/agent.test.js"
+    "test": "node --test tests/agent.test.js tests/enrolment.test.js"
   }
 }
