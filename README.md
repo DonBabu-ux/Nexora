@@ -55,10 +55,17 @@ Subscriptions are activated **only** after verified server-side Paystack confirm
 ## Android APK
 
 - **One CI workflow** builds and publishes the APK: `.github/workflows/build-release-apk.yml` ("Build & Release NEXORA APK"). It runs on every push to `master`/`main` (and on `v*` tags) and has three jobs: backend checks, gateway-agent tests, and the Android build.
-- **Release page (single, always current):** https://github.com/DonBabu-ux/Nexora/releases/tag/latest — asset `NEXORA-debug.apk` (debug-signed, arm64-v8a, minSdk 24 / targetSdk 35). Every successful push replaces that asset, so the page always holds the newest APK.
-- **Actions artifact:** the same run also uploads `NEXORA-debug-apk` (downloadable from the run page).
-- The APK is **debug-signed** and therefore not suitable for Play Store distribution; a release keystore + CI secrets are required for that (see `FINAL_COMPLETION_REPORT.md`).
+- **Release page (single, always current):** https://github.com/DonBabu-ux/Nexora/releases/tag/latest — asset **`NEXORA.apk`**.
+  This is the **release variant**: the JavaScript bundle is packaged inside the APK (`assets/index.android.bundle`), so the app starts **without Metro, without a development machine and without internet access to it**. arm64-v8a, minSdk 24 / targetSdk 35.
+- Install it with:
+  ```bash
+  adb uninstall com.nexora.app     # once, if an older build is installed (signing key changed)
+  adb install NEXORA.apk
+  ```
+- **Actions artifacts:** the same run also uploads `NEXORA-release-apk` (standalone) and `NEXORA-debug-apk` (Metro development build, **no** JS bundle — it needs `adb reverse tcp:8081 tcp:8081`).
+- The release APK is signed with a **test-only key** that is committed to the repository so CI can ship a stable signature unattended. Replace it with a private key + the `ANDROID_KEYSTORE_*` secrets before any real distribution.
 - Frontend native-library versions are pinned exactly in `frontend/package.json` with a committed `frontend/package-lock.json`; CI installs with `npm ci --legacy-peer-deps`. RN libraries must stay compatible with React Native 0.74.5.
+- Bundling root cause analysis and build verification evidence: `ANDROID_BUNDLE_FIX_REPORT.md`.
 
 ## Security / privacy model
 

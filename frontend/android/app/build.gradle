@@ -2,11 +2,36 @@ apply plugin: "com.android.application"
 apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "com.facebook.react"
 
+// ---------------------------------------------------------------------------
+// React Native configuration.
+//
+// `root` must point at the folder that holds package.json (frontend/), so the
+// Gradle plugin runs the bundler from the correct working directory and
+// resolves the JS entry point.
+//
+// The plugin's default `debuggableVariants` is ["debug"], which gives:
+//
+//   debug   -> NO JavaScript bundle is generated. The app asks the Metro dev
+//              server for
+//              http://localhost:8081/index.bundle?platform=android&dev=true
+//              A physical device therefore needs Metro running and
+//              `adb reverse tcp:8081 tcp:8081`.
+//
+//   release -> `createBundleReleaseJsAndAssets` runs and its output is added
+//              to the APK assets (assets/index.android.bundle) and to the
+//              drawable resources, so the app starts with no Metro, no dev
+//              machine and no network access.
+// ---------------------------------------------------------------------------
 react {
-    /* React Native 0.74 reads its config from here. Library autolinking
-       (PackageList generation) is wired at the bottom of this file through
-       @react-native-community/cli-platform-android/native_modules.gradle,
-       which is the 0.74 API. autolinkLibrariesWithApp() is 0.75+ only. */
+    root = file("../../")
+    entryFile = file("../../index.js")
+    bundleAssetName = "index.android.bundle"
+    // Allows overriding the Hermes compiler binary, e.g.
+    // -PhermesCommand=/path/to/hermesc, on hosts where the prebuilt
+    // linux64-bin/hermesc does not match the CPU architecture.
+    if (project.hasProperty("hermesCommand")) {
+        hermesCommand = project.property("hermesCommand")
+    }
 }
 
 def enableProguardInReleaseBuilds = false
@@ -23,6 +48,53 @@ def packagedAbis() {
                  : ["armeabi-v7a", "arm64-v8a", "x86", "x86_64"]
 }
 
+// ---------------------------------------------------------------------------
+// Release signing.
+//
+// Resolution order:
+//   1. CI/production path - Gradle properties or environment variables
+//      (CI materialises the keystore from the ANDROID_KEYSTORE_BASE64 secret
+//      and points NEXORA_RELEASE_STORE_FILE at it):
+//        NEXORA_RELEASE_STORE_FILE, NEXORA_RELEASE_STORE_PASSWORD,
+//        NEXORA_RELEASE_KEY_ALIAS, NEXORA_RELEASE_KEY_PASSWORD
+//   2. Fallback - the bundled test-only keystore
+//      (app/nexora-test-release.keystore) so that CI always produces a
+//      signed, installable and upgradeable APK.
+//
+// WARNING: the bundled keystore is committed to a public repository. It only
+// exists so the CI pipeline can ship a working APK unattended. Replace it
+// with a private key + GitHub secrets before any real distribution.
+// ---------------------------------------------------------------------------
+// NOTE: values are kept as extra properties (`ext`) because script-local
+// `def` variables are not visible inside script methods or nested Gradle DSL
+// closures.
+ext.nexoraReleaseStoreFile = (findProperty("NEXORA_RELEASE_STORE_FILE") ?: System.getenv("NEXORA_RELEASE_STORE_FILE")) ?: ""
+ext.nexoraReleaseStorePassword = (findProperty("NEXORA_RELEASE_STORE_PASSWORD") ?: System.getenv("NEXORA_RELEASE_STORE_PASSWORD")) ?: ""
+ext.nexoraReleaseKeyAlias = (findProperty("NEXORA_RELEASE_KEY_ALIAS") ?: System.getenv("NEXORA_RELEASE_KEY_ALIAS")) ?: ""
+ext.nexoraReleaseKeyPassword = (findProperty("NEXORA_RELEASE_KEY_PASSWORD") ?: System.getenv("NEXORA_RELEASE_KEY_PASSWORD")) ?: ""
+ext.nexoraBundledTestKeystore = file("nexora-test-release.keystore")
+ext.nexoraBundledTestKeystorePassword = "nexora-test-2026"
+ext.nexoraBundledTestKeystoreAlias = "nexora"
+
+def resolveSigningStoreFile(String configuredPath, File bundledKeystore) {
+    if (configuredPath) {
+        def candidate = file(configuredPath)
+        if (candidate.exists()) {
+            return candidate
+        }
+        logger.warn("NEXORA_RELEASE_STORE_FILE points at a missing file: ${configuredPath}")
+    }
+    return bundledKeystore.exists() ? bundledKeystore : null
+}
+
+ext.nexoraSigningStoreFile = resolveSigningStoreFile(
+    project.ext.nexoraReleaseStoreFile,
+    project.ext.nexoraBundledTestKeystore
+)
+ext.nexoraSigningStorePassword = project.ext.nexoraReleaseStorePassword ?: project.ext.nexoraBundledTestKeystorePassword
+ext.nexoraSigningKeyAlias = project.ext.nexoraReleaseKeyAlias ?: project.ext.nexoraBundledTestKeystoreAlias
+ext.nexoraSigningKeyPassword = project.ext.nexoraReleaseKeyPassword ?: project.ext.nexoraBundledTestKeystorePassword
+
 android {
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
@@ -33,10 +105,20 @@ android {
         applicationId "com.nexora.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 3
-        versionName "0.1.6"
+        versionCode 4
+        versionName "0.1.7"
         ndk {
             abiFilters.addAll(packagedAbis())
+        }
+    }
+    signingConfigs {
+        release {
+            if (project.ext.nexoraSigningStoreFile != null) {
+                storeFile project.ext.nexoraSigningStoreFile
+                storePassword project.ext.nexoraSigningStorePassword
+                keyAlias project.ext.nexoraSigningKeyAlias
+                keyPassword project.ext.nexoraSigningKeyPassword
+            }
         }
     }
     buildTypes {
@@ -44,6 +126,9 @@ android {
         release {
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
+            // Never ship an unsigned APK: fall back to the debug key when no
+            // keystore is available at all (e.g. a fresh developer machine).
+            signingConfig project.ext.nexoraSigningStoreFile != null ? signingConfigs.release : signingConfigs.debug
         }
     }
 }

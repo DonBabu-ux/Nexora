@@ -21,3 +21,10 @@ backend/node_modules/
 # Misc
 /tmp/
 *.keystore
+
+# Test-only release signing key for CI (documented in
+# ANDROID_BUNDLE_FIX_REPORT.md). It is intentionally committed so the build
+# pipeline can produce a stable, installable, upgradeable APK without manual
+# secret setup. It MUST be replaced by a private key + GitHub secrets before
+# any real distribution.
+!frontend/android/app/nexora-test-release.keystore

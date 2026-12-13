@@ -23,7 +23,7 @@ env:
   ANDROID_COMPILE_SDK: '35'
   ANDROID_BUILD_TOOLS: '35.0.0'
   ANDROID_NDK: '26.1.10909125'
-  APK_ASSET_NAME: 'NEXORA-debug.apk'
+  APK_ASSET_NAME: 'NEXORA.apk'
   RELEASE_TAG: 'latest'
 
 jobs:
@@ -118,10 +118,86 @@ jobs:
         with:
           gradle-version: ${{ env.GRADLE_VERSION }}
 
-      - name: Build debug APK
+      # The release APK is signed with a private key when the repository
+      # provides the ANDROID_KEYSTORE_* secrets; otherwise the bundled
+      # test-only keystore is used so CI always ships an installable APK.
+      - name: Prepare release signing key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "${ANDROID_KEYSTORE_BASE64}" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/nexora-release.keystore"
+            {
+              echo "NEXORA_RELEASE_STORE_FILE=$RUNNER_TEMP/nexora-release.keystore"
+              echo "NEXORA_RELEASE_STORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD"
+              echo "NEXORA_RELEASE_KEY_ALIAS=$ANDROID_KEY_ALIAS"
+              echo "NEXORA_RELEASE_KEY_PASSWORD=$ANDROID_KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "Using repository release signing secret."
+          else
+            echo "::warning title=Test signing key::No ANDROID_KEYSTORE_BASE64 secret configured; falling back to the bundled test-only keystore (frontend/android/app/nexora-test-release.keystore). Replace it before any real distribution."
+            echo "Using bundled test-only signing key."
+          fi
+
+      - name: Clean Android build
         working-directory: frontend/android
         shell: bash
-        run: set -o pipefail; gradle assembleDebug --stacktrace -PreactNativeArchitectures=arm64-v8a 2>&1 | tee build.log
+        run: |
+          set -o pipefail
+          gradle clean --stacktrace 2>&1 | tee build-clean.log
+          rm -rf app/build/generated/assets/react app/build/generated/res/react app/build/intermediates/assets
+
+      - name: Build debug APK (Metro development build)
+        working-directory: frontend/android
+        shell: bash
+        run: set -o pipefail; gradle assembleDebug --stacktrace -PreactNativeArchitectures=arm64-v8a 2>&1 | tee build-debug.log
+
+      - name: Build release APK (bundled JavaScript, no Metro required)
+        working-directory: frontend/android
+        shell: bash
+        run: set -o pipefail; gradle assembleRelease --stacktrace -PreactNativeArchitectures=arm64-v8a 2>&1 | tee build-release.log
+
+      # ---------------------------------------------------------------------
+      # Bundle verification: the release APK must ship the JavaScript bundle
+      # and must not depend on the Metro dev server.
+      # ---------------------------------------------------------------------
+      - name: Verify release APK bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="frontend/android/app/build/outputs/apk/release/app-release.apk"
+          test -f "$APK" || { echo "::error::release APK not found at $APK"; exit 1; }
+          echo "release APK: $APK ($(stat -c %s "$APK") bytes)"
+
+          echo "--- bundle entry ---"
+          unzip -l "$APK" | grep -E "assets/index.android.bundle" \
+            || { echo "::error::assets/index.android.bundle is NOT packaged in the release APK"; exit 1; }
+
+          unzip -p "$APK" assets/index.android.bundle > "$RUNNER_TEMP/index.android.bundle"
+          echo "bundle bytes: $(stat -c %s "$RUNNER_TEMP/index.android.bundle")"
+
+          if grep -a -q "localhost:8081" "$RUNNER_TEMP/index.android.bundle"; then
+            echo "::error::the packaged bundle references localhost:8081 (dev server)"
+            exit 1
+          fi
+          echo "OK: no dev-server URL inside the packaged bundle"
+
+          echo "--- signature ---"
+          "$ANDROID_SDK_ROOT/build-tools/${ANDROID_BUILD_TOOLS}/apksigner" verify --print-certs "$APK" \
+            || { echo "::error::release APK signature verification failed"; exit 1; }
+
+          echo "--- debug APK (expected: no bundle, Metro is required) ---"
+          DEBUG_APK="frontend/android/app/build/outputs/apk/debug/app-debug.apk"
+          test -f "$DEBUG_APK" || { echo "::error::debug APK not found at $DEBUG_APK"; exit 1; }
+          if unzip -l "$DEBUG_APK" | grep -q "assets/index.android.bundle"; then
+            echo "note: debug APK unexpectedly contains a bundle"
+          else
+            echo "OK: debug APK has no bundled JS (it loads from Metro on port 8081)"
+          fi
 
       # ---------------------------------------------------------------------
       # Failure diagnostics.
@@ -134,8 +210,11 @@ jobs:
         if: failure()
         continue-on-error: true
         run: |
-          LOG="$GITHUB_WORKSPACE/frontend/android/build.log"
-          if [ ! -f "$LOG" ]; then echo "no build log produced"; exit 0; fi
+          LOG=""
+          for candidate in build-release.log build-debug.log build-clean.log; do
+            if [ -f "$GITHUB_WORKSPACE/frontend/android/$candidate" ]; then LOG="$GITHUB_WORKSPACE/frontend/android/$candidate"; break; fi
+          done
+          if [ -z "$LOG" ]; then echo "no build log produced"; exit 0; fi
           {
             sed -n '/FAILURE: Build failed/,/^\* Try:/p' "$LOG" | head -60
             echo "----- LOG TAIL -----"
@@ -155,8 +234,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          LOG="$GITHUB_WORKSPACE/frontend/android/build.log"
-          if [ ! -f "$LOG" ]; then echo "no build log produced"; exit 0; fi
+          LOG=""
+          for candidate in build-release.log build-debug.log build-clean.log; do
+            if [ -f "$GITHUB_WORKSPACE/frontend/android/$candidate" ]; then LOG="$GITHUB_WORKSPACE/frontend/android/$candidate"; break; fi
+          done
+          if [ -z "$LOG" ]; then echo "no build log produced"; exit 0; fi
           TMP="$(mktemp -d)"
           # Build the log-only commit in a throwaway clone of the workspace so
           # the real checkout is never modified.
@@ -177,11 +259,18 @@ jobs:
           echo "----- ci-logs push result -----"
           cat "$TMP/push.log"
 
-      - name: Upload APK artifact
+      - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: NEXORA-debug-apk
-          path: frontend/android/app/build/outputs/apk/debug/*.apk
+          path: frontend/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Upload release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEXORA-release-apk
+          path: frontend/android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 
       - name: Prepare release
@@ -189,9 +278,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APK_DIR="frontend/android/app/build/outputs/apk/debug"
-          test -f "$APK_DIR/app-debug.apk" || { echo "APK missing at $APK_DIR/app-debug.apk"; exit 1; }
-          cp "$APK_DIR/app-debug.apk" "$APK_DIR/$APK_ASSET_NAME"
+          APK_DIR="frontend/android/app/build/outputs/apk/release"
+          test -f "$APK_DIR/app-release.apk" || { echo "APK missing at $APK_DIR/app-release.apk"; exit 1; }
+          cp "$APK_DIR/app-release.apk" "$APK_DIR/$APK_ASSET_NAME"
           VERSION=$(node -p "require('./frontend/package.json').version")
           {
             echo "## NEXORA Android APK"
@@ -202,9 +291,22 @@ jobs:
             echo "| Commit | \`$GITHUB_SHA\` |"
             echo "| Source | \`$GITHUB_REF_NAME\` ($GITHUB_REF_TYPE) |"
             echo "| Built | $(date -u +'%Y-%m-%d %H:%M:%S UTC') |"
-            echo "| Variant | debug (debug-signed, for testing) |"
+            echo "| Variant | release (JavaScript bundled, no Metro required) |"
+            echo "| ABI | arm64-v8a |"
+            echo "| Android | minSdk 24 / targetSdk 35 |"
             echo
             echo "Install \`$APK_ASSET_NAME\` on an Android device (arm64-v8a)."
+            echo
+            echo "This build **contains the JavaScript bundle** and starts without Metro,"
+            echo "without a development machine and without internet access to it."
+            echo
+            echo "If an older NEXORA build is already installed, uninstall it first"
+            echo "(\`adb uninstall com.nexora.app\`) because the signing key changed:"
+            echo
+            echo '```'
+            echo "adb uninstall com.nexora.app"
+            echo "adb install $APK_ASSET_NAME"
+            echo '```'
           } > release-notes.md
           cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
 
@@ -235,7 +337,7 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: NEXORA Android APK (latest)
           body_path: release-notes.md
-          files: frontend/android/app/build/outputs/apk/debug/NEXORA-debug.apk
+          files: frontend/android/app/build/outputs/apk/release/NEXORA.apk
           draft: false
           prerelease: false
           make_latest: true
