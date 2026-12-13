@@ -173,6 +173,40 @@ export function SunIcon(props: Props) {
   );
 }
 
+export function StarIcon({size = 20, color = '#FFF', filled = false}: Props & {filled?: boolean}) {
+  return (
+    <Base size={size} color={color}>
+      <Path
+        d="M12 3.6 L14.4 8.6 L19.9 9.3 L15.9 13.1 L16.9 18.5 L12 15.9 L7.1 18.5 L8.1 13.1 L4.1 9.3 L9.6 8.6 Z"
+        fill={filled ? color : 'none'}
+        stroke={color}
+        strokeWidth={1.7}
+        strokeLinejoin="round"
+      />
+    </Base>
+  );
+}
+
+export function ClockIcon(props: Props) {
+  const {color = '#FFF', strokeWidth = 1.9} = props;
+  return (
+    <Base {...props}>
+      <Circle cx={12} cy={12} r={8.5} fill="none" stroke={color} strokeWidth={strokeWidth} />
+      <Path d="M12 7.5 V12 L15 14" {...S(color, strokeWidth)} />
+    </Base>
+  );
+}
+
+export function MapPinIcon(props: Props) {
+  const {color = '#FFF', strokeWidth = 1.9} = props;
+  return (
+    <Base {...props}>
+      <Path d="M12 21 C12 21 5.5 15.2 5.5 10.2 A6.5 6.5 0 0 1 18.5 10.2 C18.5 15.2 12 21 12 21 Z" {...S(color, strokeWidth)} />
+      <Circle cx={12} cy={10.2} r={2.3} fill="none" stroke={color} strokeWidth={strokeWidth} />
+    </Base>
+  );
+}
+
 export function MoonIcon(props: Props) {
   const {color = '#FFF', strokeWidth = 1.9} = props;
   return (

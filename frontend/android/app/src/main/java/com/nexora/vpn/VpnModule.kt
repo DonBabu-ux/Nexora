@@ -81,6 +81,19 @@ class VpnModule(private val reactContext: ReactApplicationContext) : ReactContex
     }
 
     @ReactMethod
+    fun openVpnSettings(promise: Promise) {
+        try {
+            val intent = Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            reactContext.startActivity(intent)
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.reject("SETTINGS_FAILED", e.message, e)
+        }
+    }
+
+    @ReactMethod
     fun disconnect(promise: Promise) {
         val ctx = reactContext.applicationContext
         val svcIntent = Intent(ctx, NexoraVpnService::class.java).apply { action = NexoraVpnService.ACTION_DISCONNECT }

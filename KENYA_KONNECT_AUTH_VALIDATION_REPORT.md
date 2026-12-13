@@ -43,3 +43,12 @@ Date: 2026-12-13.
 4. Google sign-in only after the Firebase/OAuth prerequisites in the Firebase
    report exist. Password-reset endpoint does not exist; forgot-password
    currently explains this instead of pretending.
+
+## Batch 1/2 addendum (2026-12-13)
+
+Re-measured after Batch 1/2 work: backend still returns hosting-layer 503
+(Render suspended) for `/health` and `/auth/login`; client now also rotates
+refresh tokens on 401 (unit-tested) and persists display_name (0013).
+Live login/registration/Google remain **unverified** for the reasons in
+FIREBASE_CONFIGURATION_REPORT.md and §Remaining of the original report.
+Guest mode and logout verified by unit tests; no plaintext password storage.

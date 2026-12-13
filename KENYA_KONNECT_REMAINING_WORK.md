@@ -58,3 +58,19 @@ Date: 2026-12-13. Ordered by unblocking value. Nothing below is claimed done.
 15. **Historical-docs banners** and release-asset dual-publish rename
     (Stage B of `KENYA_KONNECT_REBRANDING_REPORT.md`), health-sample
     retention/TTL, per-gateway agent rate limits at the proxy.
+
+## Batch 3 addendum (2026-12-13)
+
+Completed since the original list: exit-IP geolocation verification on Home,
+Network search/favourites/recently-used, Android VPN-settings (lockdown)
+shortcut, WiFiShieldManager wired into the service lifecycle (scaffold
+limits remain), connection-history endpoint + Profile list, Kotlin lifecycle
+fixes (config-switch teardown, handshake-gated reconnect, confirmed
+disconnect, live counters).
+
+Still the P0 path — unchanged and now the only gate to production claims:
+restore the suspended backend → provision one real KE gateway → physical
+Android runbook §8 evidence (handshake, exit IP, DNS, IPv6) → screenshots.
+Also pending: push + CI for the Batch 1–3 commits (held per instructions),
+release signing-key rotation, legal review, DNS canary, kill-switch
+hardware proof.

@@ -8,6 +8,8 @@ import {Card} from '../../components/cards/Card';
 import {Title, Body, H2} from '../../components/common/Text';
 import {Button} from '../../components/buttons/Button';
 import {useAuthStore} from '../../store/authStore';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {StarIcon} from '../../components/ui/AppIcon';
 import {useTheme} from '../../theme/ThemeContext';
 
 type Gateway = {
@@ -60,6 +62,19 @@ export default function NetworkScreen() {
   const [pgBusy, setPgBusy] = useState(false);
   const [enrolSecret, setEnrolSecret] = useState('');
   const [pgForm, setPgForm] = useState({displayName: '', hostname: '', publicIp: '', wgPublicKey: '', locationId: ''});
+  const [search, setSearch] = useState('');
+  const [favorites, setFavorites] = useState<string[]>([]);
+  const [recentIds, setRecentIds] = useState<string[]>([]);
+
+  async function persistList(key: string, ids: string[]) {
+    try { await AsyncStorage.setItem(key, JSON.stringify(ids)); } catch { /* best effort */ }
+  }
+
+  async function toggleFavorite(id: string) {
+    const next = favorites.includes(id) ? favorites.filter((x) => x !== id) : [...favorites, id];
+    setFavorites(next);
+    await persistList('kenya_konnect_favorite_gateways', next);
+  }
 
   async function loadPrivate() {
     try {
@@ -86,6 +101,14 @@ export default function NetworkScreen() {
       ]);
       const list: Gateway[] = gwRes?.gateways || [];
       setGateways(list);
+      try {
+        const [favRaw, recRaw] = await Promise.all([
+          AsyncStorage.getItem('kenya_konnect_favorite_gateways'),
+          AsyncStorage.getItem('kenya_konnect_recent_gateways'),
+        ]);
+        if (favRaw) setFavorites(JSON.parse(favRaw).filter((x: any) => typeof x === 'string'));
+        if (recRaw) setRecentIds(JSON.parse(recRaw).filter((x: any) => typeof x === 'string'));
+      } catch { /* favorites/recent are optional local prefs */ }
       setNetStatus(statusRes);
       const locs: Location[] = locRes?.locations || [];
       setLocations(locs);
@@ -121,6 +144,11 @@ export default function NetworkScreen() {
         throw new Error('Server returned an incomplete tunnel configuration.');
       }
       await vpn.connect(config);
+      if (selectedGatewayId) {
+        const nextRecent = [selectedGatewayId, ...recentIds.filter((x) => x !== selectedGatewayId)].slice(0, 5);
+        setRecentIds(nextRecent);
+        await persistList('kenya_konnect_recent_gateways', nextRecent);
+      }
       setMsg(`Switched toward ${res.currentCountry || selectedCountry}. Native tunnel (re)starting with the new gateway — check Home for confirmed state.`);
       await load();
     } catch (e: any) {
@@ -160,6 +188,10 @@ export default function NetworkScreen() {
   }
 
   const countries = [...new Set(gateways.map((g) => g.countryCode))];
+  const filteredGateways = search.trim()
+    ? gateways.filter((g) => `${g.countryName} ${g.city} ${g.label || ''}`.toLowerCase().includes(search.trim().toLowerCase()))
+    : gateways;
+  const recentGateways = recentIds.map((id) => gateways.find((g) => g.id === id)).filter(Boolean) as Gateway[];
   const ownershipOf = (g: Gateway) => g.ownershipType || g.ownership || 'managed';
 
   return (
@@ -182,9 +214,34 @@ export default function NetworkScreen() {
 
       <Card>
         <H2>Gateways</H2>
-        {gateways.length === 0 ? (
+        {!isGuest ? (
+          <TextInput
+            value={search}
+            onChangeText={setSearch}
+            placeholder="Search country or city…"
+            placeholderTextColor={colors.textDim}
+            autoCapitalize="none"
+            autoCorrect={false}
+            accessibilityLabel="Search gateways by country or city"
+            style={{marginTop: 12, backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, color: colors.text, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15}}
+          />
+        ) : null}
+        {recentGateways.length > 0 ? (
+          <View style={{marginTop: 12}}>
+            <Text style={{color: colors.textMuted, fontSize: 13, fontWeight: '600'}}>Recently used</Text>
+            <View style={{flexDirection: 'row', flexWrap: 'wrap', marginTop: 8}}>
+              {recentGateways.map((g) => (
+                <TouchableOpacity key={g.id} onPress={() => { setSelectedGatewayId(g.id); setSelectedCountry(g.countryCode); }}
+                  style={{paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, marginRight: 8, marginBottom: 8, borderWidth: 1, borderColor: selectedGatewayId === g.id ? colors.accent : colors.border, backgroundColor: selectedGatewayId === g.id ? colors.accent : 'transparent'}}>
+                  <Text style={{color: selectedGatewayId === g.id ? colors.onAccent : colors.text, fontWeight: '600'}}>{g.countryName} — {g.city}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+        ) : null}
+        {filteredGateways.length === 0 ? (
           <Body style={{marginTop: 8}}>No active gateways reported by the control plane.</Body>
-        ) : gateways.map((g) => {
+        ) : filteredGateways.map((g) => {
           const selected = selectedGatewayId === g.id;
           const own = ownershipOf(g);
           return (
@@ -195,7 +252,12 @@ export default function NetworkScreen() {
               disabled={isGuest || g.selectable === false}
               onPress={() => { setSelectedGatewayId(selected ? '' : g.id); setSelectedCountry(g.countryCode); }}
               style={{marginTop: 10, padding: 12, backgroundColor: '#0E1419', borderRadius: 12, borderWidth: 1, borderColor: selected ? colors.accent : colors.border}}>
-              <Text style={{color: colors.text, fontWeight: '700'}}>{g.label || `${g.countryName} · ${g.city}`}</Text>
+              <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'}}>
+                <Text style={{color: colors.text, fontWeight: '700', flex: 1}}>{g.label || `${g.countryName} · ${g.city}`}</Text>
+                <TouchableOpacity accessibilityRole="button" accessibilityLabel={favorites.includes(g.id) ? 'Remove from favourites' : 'Add to favourites'} hitSlop={8} onPress={() => toggleFavorite(g.id)}>
+                  <StarIcon size={19} color={favorites.includes(g.id) ? colors.warn : colors.textDim} filled={favorites.includes(g.id)} />
+                </TouchableOpacity>
+              </View>
               <Body style={{marginTop: 4}}>
                 {own === 'private' ? 'My private gateway' : 'Kenya Konnect managed'} · Agent: {g.agentOnline ? 'online' : 'offline'} · WireGuard key: {g.hasWireGuardKey ? 'configured' : 'missing'} · Status: {g.status}
                 {g.registrationStatus && g.registrationStatus !== 'verified' ? ` · ${g.registrationStatus}` : ''}

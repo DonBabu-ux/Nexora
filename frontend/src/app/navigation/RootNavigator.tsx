@@ -1,4 +1,4 @@
-import React, {useEffect} from 'react';
+import React, {useEffect, useState} from 'react';
 import {NavigationContainer, DefaultTheme} from '@react-navigation/native';
 import {createNativeStackNavigator} from '@react-navigation/native-stack';
 import {createBottomTabNavigator} from '@react-navigation/bottom-tabs';
@@ -15,6 +15,8 @@ import NetworkScreen from '../../features/network/NetworkScreen';
 import SecurityScreen from '../../features/security/SecurityScreen';
 import ProfileScreen from '../../features/profile/ProfileScreen';
 import PlansScreen from '../../features/payments/PlansScreen';
+import {SplashExperience} from '../../components/splash/SplashExperience';
+import {loadSplashSelection, MASTER_SPLASH_ID} from '../../lib/splashSelection';
 
 export type AuthStackParamList = { Welcome: undefined; Login: undefined; Signup: undefined };
 export type AppTabsParamList = { HomeTab: undefined; NetworkTab: undefined; SecurityTab: undefined; ProfileTab: undefined };
@@ -108,7 +110,25 @@ function AppTabs() {
 export default function RootNavigator() {
   const colors = useTheme();
   const {accessToken, mode, hydrated, hydrate} = useAuthStore();
+  const [splashId, setSplashId] = useState<string | null>(null);
+  const [splashDone, setSplashDone] = useState(false);
   useEffect(() => { hydrate(); }, [hydrate]);
+
+  // Batch 1 dynamic splash: first launch shows the master composition;
+  // later cold launches draw from the persisted shuffled pool.
+  useEffect(() => {
+    let alive = true;
+    loadSplashSelection()
+      .then((r) => { if (alive) setSplashId(r.id); })
+      .catch(() => { if (alive) setSplashId(MASTER_SPLASH_ID); });
+    return () => { alive = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!splashId) return;
+    const t = setTimeout(() => setSplashDone(true), 1700);
+    return () => clearTimeout(t);
+  }, [splashId]);
 
   if (!hydrated) {
     return (
@@ -132,6 +152,7 @@ export default function RootNavigator() {
   };
 
   return (
+    <>
     <NavigationContainer theme={navTheme}>
       {signedIn ? (
         <Root.Navigator
@@ -154,5 +175,11 @@ export default function RootNavigator() {
         </AuthStack.Navigator>
       )}
     </NavigationContainer>
+    {splashId && !splashDone ? (
+      <View style={{position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 50, elevation: 50}}>
+        <SplashExperience splashId={splashId} onPress={() => setSplashDone(true)} />
+      </View>
+    ) : null}
+    </>
   );
 }

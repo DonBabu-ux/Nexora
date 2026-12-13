@@ -88,7 +88,7 @@ export function AuthScaffold({title, subtitle, onBack, children, error, notice, 
             {children}
           </View>
 
-          <Text style={styles.footer}>Secure • Private • Borderless</Text>
+          <Text style={styles.footer}>VPN • Secure • Global</Text>
         </ScrollView>
       </KeyboardAvoidingView>
     </View>
@@ -130,7 +130,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 0.1,
   },
-  miniBrandGreen: {color: brandColors.greenBright},
+  miniBrandGreen: {color: brandColors.pink},
   topSpacer: {width: 44, height: 44},
   headingWrap: {marginTop: 26, marginBottom: 20, alignItems: 'center'},
   title: {

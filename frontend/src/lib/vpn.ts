@@ -9,6 +9,10 @@ export const vpn = {
     return LINK.generateKeyPair();
   },
   async prepare() { return LINK?.prepare(); },
+  async openVpnSettings(): Promise<boolean> {
+    if (!this.available() || typeof LINK.openVpnSettings !== 'function') throw new Error('VPN settings shortcut unavailable on this build');
+    return LINK.openVpnSettings();
+  },
   async connect(config: string) { return LINK?.connect(config); },
   async disconnect() { return LINK?.disconnect(); },
   async getStatus(): Promise<{state?: string; running?: boolean; rxBytes?: number; txBytes?: number; handshakeEpochMs?: number}> { return LINK?.getStatus(); },

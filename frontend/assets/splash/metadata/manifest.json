@@ -1,0 +1,170 @@
+[
+  {
+    "id": "master",
+    "file": "master/master.jpg",
+    "title": "Master Nairobi/global-network poster",
+    "theme": "master",
+    "width": 1080,
+    "height": 1920
+  },
+  {
+    "id": "alt-01-earth-space",
+    "file": "alternatives/alt-01-earth-space.jpg",
+    "title": "Earth from space with global connections",
+    "theme": "nodes",
+    "width": 720,
+    "height": 1280
+  },
+  {
+    "id": "alt-02-tokyo-night",
+    "file": "alternatives/alt-02-tokyo-night.jpg",
+    "title": "Tokyo at night",
+    "theme": "skyline",
+    "width": 720,
+    "height": 1280
+  },
+  {
+    "id": "alt-03-london-skyline",
+    "file": "alternatives/alt-03-london-skyline.jpg",
+    "title": "London skyline",
+    "theme": "skyline",
+    "width": 720,
+    "height": 1280
+  },
+  {
+    "id": "alt-04-new-york-skyline",
+    "file": "alternatives/alt-04-new-york-skyline.jpg",
+    "title": "New York skyline",
+    "theme": "skyline",
+    "width": 720,
+    "height": 1280
+  },
+  {
+    "id": "alt-05-singapore-skyline",
+    "file": "alternatives/alt-05-singapore-skyline.jpg",
+    "title": "Singapore skyline",
+    "theme": "skyline",
+    "width": 720,
+    "height": 1280
+  },
+  {
+    "id": "alt-06-frankfurt",
+    "file": "alternatives/alt-06-frankfurt.jpg",
+    "title": "Frankfurt cityscape",
+    "theme": "skyline",
+    "width": 720,
+    "height": 1280
+  },
+  {
+    "id": "alt-07-amsterdam",
+    "file": "alternatives/alt-07-amsterdam.jpg",
+    "title": "Amsterdam cityscape",
+    "theme": "skyline",
+    "width": 720,
+    "height": 1280
+  },
+  {
+    "id": "alt-08-johannesburg",
+    "file": "alternatives/alt-08-johannesburg.jpg",
+    "title": "Johannesburg skyline",
+    "theme": "skyline",
+    "width": 720,
+    "height": 1280
+  },
+  {
+    "id": "alt-09-nairobi-sunset",
+    "file": "alternatives/alt-09-nairobi-sunset.jpg",
+    "title": "Nairobi at sunset",
+    "theme": "sunset",
+    "width": 720,
+    "height": 1280
+  },
+  {
+    "id": "alt-10-global-routes",
+    "file": "alternatives/alt-10-global-routes.jpg",
+    "title": "Blue global network routes",
+    "theme": "routes",
+    "width": 720,
+    "height": 1280
+  },
+  {
+    "id": "alt-11-secure-pathways",
+    "file": "alternatives/alt-11-secure-pathways.jpg",
+    "title": "Secure digital pathways",
+    "theme": "nodes",
+    "width": 720,
+    "height": 1280
+  },
+  {
+    "id": "alt-12-encrypted-network",
+    "file": "alternatives/alt-12-encrypted-network.jpg",
+    "title": "Abstract encrypted network",
+    "theme": "abstract",
+    "width": 720,
+    "height": 1280
+  },
+  {
+    "id": "alt-13-gateway-map",
+    "file": "alternatives/alt-13-gateway-map.jpg",
+    "title": "International gateway map",
+    "theme": "map",
+    "width": 720,
+    "height": 1280
+  },
+  {
+    "id": "alt-14-minimal-navy-pink",
+    "file": "alternatives/alt-14-minimal-navy-pink.jpg",
+    "title": "Minimal navy and pink",
+    "theme": "minimal",
+    "width": 720,
+    "height": 1280
+  },
+  {
+    "id": "alt-15-global-travel",
+    "file": "alternatives/alt-15-global-travel.jpg",
+    "title": "Global travel aesthetic",
+    "theme": "routes",
+    "width": 720,
+    "height": 1280
+  },
+  {
+    "id": "alt-16-connected-continents",
+    "file": "alternatives/alt-16-connected-continents.jpg",
+    "title": "Connected continents",
+    "theme": "map",
+    "width": 720,
+    "height": 1280
+  },
+  {
+    "id": "alt-17-shield-nodes",
+    "file": "alternatives/alt-17-shield-nodes.jpg",
+    "title": "Shield surrounded by digital nodes",
+    "theme": "nodes",
+    "width": 720,
+    "height": 1280
+  },
+  {
+    "id": "alt-18-blue-atmosphere",
+    "file": "alternatives/alt-18-blue-atmosphere.jpg",
+    "title": "Premium blue atmospheric lighting",
+    "theme": "sunset",
+    "width": 720,
+    "height": 1280
+  },
+  {
+    "id": "alt-19-kenya-global-tech",
+    "file": "alternatives/alt-19-kenya-global-tech.jpg",
+    "title": "Kenya-inspired global technology",
+    "theme": "map",
+    "width": 720,
+    "height": 1280
+  },
+  {
+    "id": "alt-20-digital-grid",
+    "file": "alternatives/alt-20-digital-grid.jpg",
+    "title": "Digital grid horizon",
+    "theme": "abstract",
+    "width": 720,
+    "height": 1280
+  }
+]

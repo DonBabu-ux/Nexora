@@ -85,9 +85,16 @@ open class NexoraVpnService : VpnService() {
     private var lastConfig: String? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
+    private var wifiShield: com.nexora.vpn.wifishield.WiFiShieldManager? = null
+
     override fun onCreate() {
         super.onCreate()
         registerNetworkCallback()
+        runCatching {
+            val shield = com.nexora.vpn.wifishield.WiFiShieldManager(this, this)
+            shield.startMonitoring()
+            wifiShield = shield
+        }.onFailure { Log.w("NexoraVpn", "WiFiShield start failed", it) }
     }
 
     private val notificationId = 12345
@@ -458,6 +465,8 @@ open class NexoraVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        runCatching { wifiShield?.stopMonitoring() }
+        wifiShield = null
         unregisterNetworkCallback()
         disconnectVpn()
         super.onDestroy()

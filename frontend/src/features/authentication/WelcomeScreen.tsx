@@ -13,6 +13,7 @@ import {AuthActionButton} from '../../components/auth/AuthActionButton';
 import {GoogleIcon, GuestIcon, MailIcon, UserPlusIcon} from '../../components/auth/AuthIcons';
 import {BrandLogo} from '../../components/auth/BrandLogo';
 import {SecurityTrustPanel} from '../../components/auth/SecurityTrustPanel';
+import {MapPinIcon} from '../../components/ui/AppIcon';
 import {WelcomeBackground} from '../../components/auth/WelcomeBackground';
 import {useAuthStore} from '../../store/authStore';
 import {brandColors, spacing} from '../../theme';
@@ -82,7 +83,11 @@ export default function WelcomeScreen({navigation}: any) {
             <Text style={[styles.wordmark, compact && styles.wordmarkCompact]}>
               Kenya <Text style={styles.wordmarkGreen}>Konnect</Text>
             </Text>
-            <Text style={styles.tagline}>Secure • Private • Borderless</Text>
+            <Text style={styles.tagline}>VPN • Secure • Global</Text>
+            <View style={styles.pinCapsule}>
+              <MapPinIcon size={15} color={brandColors.pink} />
+              <Text style={styles.pinText}>Change Your IP. Access the World.</Text>
+            </View>
 
             <View style={[styles.headlineWrap, compact && styles.headlineWrapCompact]}>
               <Text style={[styles.headline, {fontSize: headlineSize, lineHeight: headlineSize * 1.06}]}>
@@ -164,7 +169,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   wordmarkCompact: {fontSize: 32, lineHeight: 38, marginTop: 8},
-  wordmarkGreen: {color: brandColors.greenBright},
+  wordmarkGreen: {color: brandColors.pink},
   tagline: {
     color: 'rgba(226, 238, 248, 0.9)',
     fontSize: 15,
@@ -194,7 +199,7 @@ const styles = StyleSheet.create({
     width: 46,
     height: 3,
     borderRadius: 2,
-    backgroundColor: brandColors.greenBright,
+    backgroundColor: brandColors.pink,
     marginTop: 18,
   },
   actions: {width: '100%', paddingTop: 24},
@@ -230,6 +235,19 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     textAlign: 'center',
   },
+  pinCapsule: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    marginTop: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+    backgroundColor: 'rgba(5,13,31,0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.28)',
+  },
+  pinText: {color: brandColors.white, fontSize: 13, lineHeight: 17, fontWeight: '700'},
   flagAccent: {
     position: 'absolute',
     right: -34,

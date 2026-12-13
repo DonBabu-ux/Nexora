@@ -8,6 +8,7 @@ import {Button} from '../../components/buttons/Button';
 import {useAuthStore} from '../../store/authStore';
 import {useTheme} from '../../theme/ThemeContext';
 import {runOnDeviceLeakProbe, type LeakProbeResult} from '../../lib/leakProbe';
+import {vpn} from '../../lib/vpn';
 import {LockIcon, ShieldIcon, WifiIcon} from '../../components/ui/AppIcon';
 
 const CHECK_LABELS: Record<string, string> = {
@@ -142,6 +143,7 @@ export default function SecurityScreen() {
             <Body>Tunnel: {probe.tunnelState}{probe.handshakeEpochMs ? ` · handshake ${new Date(probe.handshakeEpochMs).toLocaleTimeString()}` : ''}</Body>
             <Body>Bytes: ↓ {probe.rxBytes ?? '—'} · ↑ {probe.txBytes ?? '—'} (native counters)</Body>
             <Body>IPv4 egress observed: {probe.ipv4Egress || 'unavailable'}</Body>
+            <Body>Exit geolocation (approximate): {probe.geoVerified ? `${probe.geoCountry}${probe.geoCity ? ` — ${probe.geoCity}` : ''}` : 'unverified'}</Body>
             <Body>IPv6 egress observed: {probe.ipv6Egress || 'none observed'}</Body>
             <Body>DNS leak: not run</Body>
             <Body>Checked: {new Date(probe.checkedAt).toLocaleString()}</Body>
@@ -183,8 +185,21 @@ export default function SecurityScreen() {
           <H2>Wi-Fi Shield</H2>
         </View>
         <Body style={{marginTop: 6}}>
-          The Android WiFiShieldManager exists as an unwired scaffold (no auto-protect is active).
-          Treat protection as manual until it is connected to the VPN service and verified on hardware.
+          WiFiShieldManager now starts with the VPN service and monitors network changes; open-network
+          detection can trigger a reconnect from the persisted tunnel config. Trusted-network memory is
+          in-memory only and captive-portal handling is still scaffold — treat protection as assisted, not automatic.
+        </Body>
+        <Button
+          title="Open Android VPN settings (lockdown)"
+          variant="ghost"
+          onPress={async () => {
+            try { await vpn.openVpnSettings(); }
+            catch (e: any) { setErr(e.message || 'Could not open Android VPN settings on this build'); }
+          }}
+        />
+        <Body style={{marginTop: 6}}>
+          Kill switch: enable “Block connections without VPN” (always-on VPN lockdown) in Android settings.
+          That OS-level lockdown is distinct from app-level disconnect handling in Home.
         </Body>
         <View style={{flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10}}>
           <LockIcon size={18} color={colors.textMuted} />

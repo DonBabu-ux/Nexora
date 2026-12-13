@@ -30,3 +30,12 @@ Date: 2026-12-13. Scope: repository/frontend inspection before the Stage 1 redes
 ## What was already good (preserved)
 
 - Truthful connection copy (“No fake connected state”), handshake-gated native status reporting, guest-mode guards, typed API errors with retry, device registration/PoP, GeoShift. The redesign changed presentation and theming only.
+
+## Batch 1/2 addendum (2026-12-13)
+
+Findings U-1…U-8 are addressed: tokenised light/dark themes, glass cards,
+floating icon tab bar, centred Home control, custom SVG icon system
+(`AppIcon`), Reanimated/Gesture usage, inset-aware navigation. Remaining
+from the original audit: **on-device visual verification** (no emulator/
+physical device in this environment) — see DYNAMIC_SPLASH_VALIDATION.md
+and the UI implementation report addendum.

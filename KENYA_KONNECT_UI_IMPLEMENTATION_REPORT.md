@@ -68,3 +68,20 @@ BUILD SUCCESSFUL). **Not done:** an Android screenshot — no device/adb/emulato
 exists in this environment, so pixel-level sign-off against the reference
 remains a device task (commands in `KENYA_KONNECT_AUTH_WELCOME_REPORT.md` §7).
 Compilation success is not claimed as visual completion.
+
+## Batch 1/2 addendum — brand & splash (2026-12-13)
+
+- **Brand identity (Batch 1):** KK shield emblem is now the single logo
+  (`BrandLogo` redesigned to shield+KK+ribbon+orbit; PNG/SVG asset set in
+  `assets/branding/logo/`, launcher adaptive icon + legacy PNGs regenerated).
+  Wordmark Konnect is now vivid pink `#FF4F8B`; tagline is
+  `VPN • Secure • Global` with the “Change Your IP. Access the World.” capsule.
+- **Dynamic splash:** native window (navy + shield) → app-level poster system
+  (master first launch, shuffled non-repeating pool of 20, last-10 exclusion,
+  persisted; see DYNAMIC_SPLASH_IMPLEMENTATION.md).
+- **Batch 2 screens:** Network gained gateway search, favourites, recently
+  used; Home gained greeting, notification/profile shortcuts, verified exit-IP
+  line; Profile gained connection history, notifications/language local prefs,
+  About; Security gained the VPN-settings lockdown shortcut.
+- Dependencies unchanged. Verification: typecheck, Jest 11/11, bundle
+  (28 assets), Kotlin compile — all green; screenshots still outstanding.

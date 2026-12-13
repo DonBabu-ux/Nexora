@@ -326,6 +326,37 @@ export async function createConnectionSession({userId, body}) {
   });
 }
 
+/** Recent connection sessions for the account (metadata only, own rows). */
+export async function listConnectionHistory(userId, limit = 20) {
+  const pool = getPool();
+  const safeLimit = Math.min(100, Math.max(1, Number(limit) || 20));
+  try {
+    const [rows] = await pool.query(
+      `SELECT cs.id, cs.status, cs.mode, cs.tunnel_address, cs.started_at, cs.ended_at,
+              sl.country_code, sl.country_name, sl.city
+       FROM vpn_connection_sessions cs
+       LEFT JOIN vpn_servers s ON s.id = cs.server_id
+       LEFT JOIN vpn_server_locations sl ON sl.id = s.location_id
+       WHERE cs.user_id = ?
+       ORDER BY cs.started_at DESC LIMIT ${safeLimit}`,
+      [userId],
+    );
+    return rows.map((r) => ({
+      id: r.id,
+      status: r.status,
+      mode: r.mode,
+      startedAt: r.started_at,
+      endedAt: r.ended_at,
+      countryCode: r.country_code || null,
+      countryName: r.country_name || null,
+      city: r.city || null,
+    }));
+  } catch (e) {
+    if (e && e.code === 'ER_NO_SUCH_TABLE') return [];
+    throw e;
+  }
+}
+
 export async function endConnectionSession({userId, sessionId}) {
   const pool = getPool();
   await pool.query(

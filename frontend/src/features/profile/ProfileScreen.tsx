@@ -1,7 +1,9 @@
 import React, {useCallback, useEffect, useState} from 'react';
-import {Alert, Text} from 'react-native';
+import {Alert, Text, View} from 'react-native';
 import {api} from '../../lib/api';
 import {useAuthStore} from '../../store/authStore';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {BellIcon, CardIcon, ClockIcon, SmartphoneIcon, SunIcon, MoonIcon} from '../../components/ui/AppIcon';
 import {Screen} from '../../components/common/Screen';
 import {Card} from '../../components/cards/Card';
 import {Title, Body, H2} from '../../components/common/Text';
@@ -27,6 +29,9 @@ export default function ProfileScreen({navigation}: any) {
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
   const [busyId, setBusyId] = useState('');
+  const [history, setHistory] = useState<any[]>([]);
+  const [notificationsOn, setNotificationsOn] = useState(true);
+  const [language, setLanguage] = useState<'en' | 'sw'>('en');
 
   const loadAll = useCallback(async () => {
     if (isGuest) {
@@ -37,10 +42,16 @@ export default function ProfileScreen({navigation}: any) {
     }
     setErr('');
     try {
-      const [meRes, devs] = await Promise.all([
+      const [meRes, devs, histRes, notifRaw, langRaw] = await Promise.all([
         api.get('/api/v1/subscriptions/me', {auth: true}).catch(() => null),
         listMyDevices().catch(() => [] as RegisteredDevice[]),
+        api.get('/api/v1/connections/history?limit=10', {auth: true}).catch(() => ({sessions: []})),
+        AsyncStorage.getItem('kenya_konnect_notifications').catch(() => null),
+        AsyncStorage.getItem('kenya_konnect_language').catch(() => null),
       ]);
+      setHistory(((histRes as any)?.sessions || []) as any[]);
+      if (notifRaw !== null) setNotificationsOn(notifRaw === 'on');
+      if (langRaw === 'sw' || langRaw === 'en') setLanguage(langRaw);
       setMe(meRes);
       setDevices(devs);
     } catch (e: any) {
@@ -129,17 +140,64 @@ export default function ProfileScreen({navigation}: any) {
         <Body>Plan: {me?.plan?.name || me?.user?.planTier || 'Essential'} ({me?.user?.billingStatus || 'none'})</Body>
       </Card>
       <Card>
-        <H2>Appearance</H2>
+        <View style={{flexDirection: 'row', alignItems: 'center', gap: 8}}>
+          {themeMode === 'dark' ? <MoonIcon size={19} color={colors.accent} /> : <SunIcon size={19} color={colors.accent} />}
+          <H2>Appearance</H2>
+        </View>
         <Body style={{marginTop:6}}>Theme: {themeMode === 'dark' ? 'Dark' : 'Light'}</Body>
         <Button title={themeMode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} variant="ghost" onPress={() => { toggleMode().catch(() => {}); }} />
+        <View style={{flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14}}>
+          <BellIcon size={18} color={colors.textMuted} />
+          <Body>Notifications preference: {notificationsOn ? 'On (local)' : 'Off (local)'}</Body>
+        </View>
+        <Button
+          title={notificationsOn ? 'Turn local notification preference off' : 'Turn local notification preference on'}
+          variant="ghost"
+          onPress={async () => {
+            const next = !notificationsOn;
+            setNotificationsOn(next);
+            try { await AsyncStorage.setItem('kenya_konnect_notifications', next ? 'on' : 'off'); } catch { /* best effort */ }
+          }}
+        />
+        <Body style={{marginTop: 6}}>
+          Language: {language === 'sw' ? 'Kiswahili (greeting)' : 'English'} — full interface translation is planned; the preference currently localises the Home greeting.
+        </Body>
+        <Button
+          title={language === 'sw' ? 'Use English greeting' : 'Use Kiswahili greeting'}
+          variant="ghost"
+          onPress={async () => {
+            const next = language === 'sw' ? 'en' : 'sw';
+            setLanguage(next as 'en' | 'sw');
+            try { await AsyncStorage.setItem('kenya_konnect_language', next); } catch { /* best effort */ }
+          }}
+        />
       </Card>
       <Card>
-        <H2>Account & billing</H2>
+        <View style={{flexDirection: 'row', alignItems: 'center', gap: 8}}>
+          <CardIcon size={19} color={colors.accent} />
+          <H2>Account & billing</H2>
+        </View>
         <Button title="Plans & Billing" onPress={() => navigation.getParent()?.navigate('Plans')} />
         <Button title="Refresh" variant="ghost" onPress={loadAll} />
       </Card>
       <Card>
-        <H2>Devices</H2>
+        <View style={{flexDirection: 'row', alignItems: 'center', gap: 8}}>
+          <ClockIcon size={19} color={colors.accent} />
+          <H2>Connection history</H2>
+        </View>
+        {history.length === 0 ? (
+          <Body style={{marginTop:6}}>No recorded sessions yet. Sessions appear here after your first connect.</Body>
+        ) : history.map((s: any) => (
+          <Body key={s.id} style={{marginTop:6}}>
+            {s.countryName || s.countryCode || 'Gateway'} · {s.status} · {s.startedAt ? new Date(s.startedAt).toLocaleString() : ''}
+          </Body>
+        ))}
+      </Card>
+      <Card>
+        <View style={{flexDirection: 'row', alignItems: 'center', gap: 8}}>
+          <SmartphoneIcon size={19} color={colors.accent} />
+          <H2>Devices</H2>
+        </View>
         <Body style={{marginTop:6}}>
           Devices registered to your account. Only public keys are stored server-side.
         </Body>
@@ -171,6 +229,12 @@ export default function ProfileScreen({navigation}: any) {
           ))
         )}
         <Button title="Reset local device identity" variant="ghost" onPress={onResetIdentity} />
+      </Card>
+      <Card>
+        <H2>About Kenya Konnect</H2>
+        <Body style={{marginTop:6}}>Kenya Konnect · VPN • Secure • Global</Body>
+        <Body>App version 0.1.8 (build 5) · RouteShift hybrid gateway model</Body>
+        <Button title="About this app" variant="ghost" onPress={() => Alert.alert('About Kenya Konnect', 'Kenya Konnect 0.1.8 (build 5).\n\nSecure VPN connectivity with RouteShift intelligent routing. Private keys stay on your device; the control plane never carries your traffic.')} />
       </Card>
       <Card>
         <Button title="Log out" variant="danger" onPress={logout} />

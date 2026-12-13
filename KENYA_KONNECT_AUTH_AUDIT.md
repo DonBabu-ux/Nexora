@@ -31,3 +31,12 @@ The request never reaches Express/MySQL. Code-side handling is now honest and
 retryable (typed `ApiError`); the remaining fix is operator-side: unsuspend/
 redeploy the service, set production env, run migrations (through `0013`),
 and rebuild if the hostname changes. See `KENYA_KONNECT_AUTH_VALIDATION_REPORT.md`.
+
+## Batch 1/2 addendum (2026-12-13)
+
+A-1 fixed (refresh-on-401 rotation in api client, tested). A-2 fixed
+(migration 0013 + register/login/`/me` display_name with fallback).
+A-3 mitigated in code (injectable API base URL); the configured production
+host remains suspended at Render — operator redeploy still required.
+A-4/A-5 unchanged by design: Google unconfigured (FIREBASE_CONFIGURATION_REPORT.md),
+no password-reset endpoint exists. Guest mode verified by unit tests.

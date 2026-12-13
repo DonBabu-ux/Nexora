@@ -22,7 +22,9 @@ import {Button} from '../../components/buttons/Button';
 import {useAuthStore} from '../../store/authStore';
 import {useTheme} from '../../theme/ThemeContext';
 import {ensureRegisteredDevice, findRegisteredDevice, loadOrCreateLocalKeys} from '../devices/deviceRegistration';
-import {NetworkIcon, ProfileIcon, ShieldIcon} from '../../components/ui/AppIcon';
+import {BellIcon, NetworkIcon, ProfileIcon, ShieldIcon} from '../../components/ui/AppIcon';
+import {runOnDeviceLeakProbe} from '../../lib/leakProbe';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 function PowerIcon({color, size = 44}: {color: string; size?: number}) {
   return (
@@ -67,6 +69,15 @@ export default function HomeScreen({navigation}: any) {
   const [nowTick, setNowTick] = useState(Date.now());
   const [sheetOpen, setSheetOpen] = useState(false);
   const [traffic, setTraffic] = useState<{rx: number; tx: number; handshakeEpochMs: number} | null>(null);
+  const [exitInfo, setExitInfo] = useState<{ip: string | null; country: string | null; city: string | null; verified: boolean; at: string} | null>(null);
+  const user = useAuthStore((s) => s.user);
+  const [lang, setLang] = useState<'en' | 'sw'>('en');
+
+  useEffect(() => {
+    AsyncStorage.getItem('kenya_konnect_language')
+      .then((v) => { if (v === 'sw' || v === 'en') setLang(v); })
+      .catch(() => {});
+  }, []);
 
   const pressScale = useSharedValue(1);
   const pulse = useSharedValue(0);
@@ -120,6 +131,28 @@ export default function HomeScreen({navigation}: any) {
     const t = setInterval(() => setNowTick(Date.now()), 1000);
     return () => clearInterval(t);
   }, [connected]);
+
+  // Exit-IP verification: re-probe shortly after CONNECTED settles (and on
+  // each new connection). Geolocation is approximate and labelled as such.
+  useEffect(() => {
+    if (!connected || isGuest) return;
+    let alive = true;
+    const t = setTimeout(async () => {
+      try {
+        const probe = await runOnDeviceLeakProbe();
+        if (!alive) return;
+        setExitInfo({
+          ip: probe.ipv4Egress,
+          country: probe.geoCountry,
+          city: probe.geoCity,
+          verified: probe.geoVerified,
+          at: probe.checkedAt,
+        });
+      } catch { /* keep previous verified value; never invent */ }
+    }, 2500);
+    return () => { alive = false; clearTimeout(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connected, connectedSince]);
 
   async function refreshStatus() {
     if (!vpn.available()) { setStatusMsg('Native VPN module unavailable (Android build required).'); return; }
@@ -272,9 +305,34 @@ export default function HomeScreen({navigation}: any) {
   return (
     <>
       <Screen>
-        <Animated.View entering={FadeInDown.duration(380)}>
-          <Text style={{color: colors.accent, fontWeight: '700', fontSize: 12, letterSpacing: 1.6}}>KENYA KONNECT</Text>
-          <Body style={{marginTop: 4}}>Network control · RouteShift</Body>
+        <Animated.View entering={FadeInDown.duration(380)} style={{flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between'}}>
+          <View style={{flex: 1}}>
+            <Text style={{color: colors.accent, fontWeight: '700', fontSize: 12, letterSpacing: 1.6}}>KENYA KONNECT</Text>
+            <Body style={{marginTop: 4}}>
+              {(() => {
+                const h = new Date().getHours();
+                const part = lang === 'sw'
+                  ? (h < 12 ? 'Habari za asubuhi' : h < 18 ? 'Habari za mchana' : 'Habari za jioni')
+                  : (h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening');
+                const name = user?.displayName || (user?.email ? user.email.split('@')[0] : null);
+                return name ? `${part}, ${name}` : part;
+              })()}
+            </Body>
+          </View>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Notifications and quick actions"
+            onPress={() => setSheetOpen(true)}
+            style={{width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border}}>
+            <BellIcon size={19} color={colors.text} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Open Profile"
+            onPress={() => navigation?.navigate('ProfileTab')}
+            style={{width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, marginLeft: 8}}>
+            <ProfileIcon size={19} color={colors.text} />
+          </TouchableOpacity>
         </Animated.View>
 
         <Animated.View entering={FadeInDown.duration(420).delay(40)} style={styles.centerWrap}>
@@ -319,6 +377,15 @@ export default function HomeScreen({navigation}: any) {
           <Body style={{marginTop: 4, textAlign: 'center'}}>
             {gatewayLabel ? `Gateway: ${gatewayLabel}` : 'No gateway selected yet'}
           </Body>
+          {connected ? (
+            <Body style={{marginTop: 2, textAlign: 'center'}}>
+              {exitInfo?.verified && exitInfo.ip
+                ? `Exit IP ${exitInfo.ip} · ${exitInfo.country}${exitInfo.city ? ` — ${exitInfo.city}` : ''} (geo-approx.)`
+                : exitInfo?.ip
+                  ? `Exit IP ${exitInfo.ip} · location unverified`
+                  : 'Exit IP verification pending…'}
+            </Body>
+          ) : null}
         </Animated.View>
 
         <Animated.View entering={FadeInDown.duration(420).delay(80)}>

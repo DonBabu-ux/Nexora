@@ -1,46 +1,69 @@
 import React from 'react';
-import Svg, {Circle, Path, Rect} from 'react-native-svg';
+import Svg, {ClipPath, Defs, Ellipse, G, LinearGradient, Path, Stop} from 'react-native-svg';
 import {brandColors} from '../../theme/colors';
 
 type Props = {
   size?: number;
+  /** Monochrome override (single colour, no ribbon/orbit colours). */
+  mono?: string;
 };
 
 /**
- * Kenya Konnect emblem: a bold K crossed by the black/red/green ribbon,
- * with a small shield-and-lock detail at the upper right.
+ * Kenya Konnect primary emblem (Batch 1): KK monogram inside a metallic
+ * shield, Kenyan ribbon (black/white/red/white/green) crossing the lower
+ * shield, restrained pink orbit. Mirrors assets/branding/logo/emblem-1024.png
+ * and is the single logo used across splash, auth, home, and navigation.
  */
-export function BrandLogo({size = 80}: Props) {
+export function BrandLogo({size = 80, mono}: Props) {
+  const shieldPath = 'M50 6 L82 15 V42 C82 62 68 78 50 94 C32 78 18 62 18 42 V15 Z';
+  const ribbon = mono ? null : (
+    <>
+      <Path d="M14 61 L86 57 V60.5 L14 64.5 Z" fill={brandColors.black} />
+      <Path d="M14 64.5 L86 60.5 V62.5 L14 66.5 Z" fill={brandColors.white} />
+      <Path d="M14 66.5 L86 62.5 V66 L14 70 Z" fill={brandColors.red} />
+      <Path d="M14 70 L86 66 V67.5 L14 71.5 Z" fill={brandColors.white} />
+      <Path d="M14 71.5 L86 67.5 V71 L14 75 Z" fill={brandColors.green} />
+    </>
+  );
   return (
-    <Svg width={size} height={size} viewBox="0 0 96 96" accessibilityLabel="Kenya Konnect logo">
-      {/* K */}
-      <Path d="M25 13 V83" stroke={brandColors.white} strokeWidth={13} strokeLinecap="square" />
-      <Path
-        d="M73 13 L36 48 L73 83"
-        fill="none"
-        stroke={brandColors.white}
-        strokeWidth={13}
-        strokeLinecap="square"
-        strokeLinejoin="miter"
-      />
+    <Svg width={size} height={size} viewBox="0 0 100 100" accessibilityLabel="Kenya Konnect logo">
+      <Defs>
+        <LinearGradient id="kkShield" x1="0" y1="0" x2="1" y2="1">
+          <Stop offset="0" stopColor="#2B5EA8" />
+          <Stop offset="0.45" stopColor="#12294D" />
+          <Stop offset="1" stopColor="#081831" />
+        </LinearGradient>
+        <LinearGradient id="kkEdge" x1="0" y1="0" x2="1" y2="1">
+          <Stop offset="0" stopColor="#E8F2FF" />
+          <Stop offset="0.5" stopColor="#9FB8D8" />
+          <Stop offset="1" stopColor="#DCEAFF" />
+        </LinearGradient>
+        <ClipPath id="kkClip">
+          <Path d={shieldPath} />
+        </ClipPath>
+      </Defs>
 
-      {/* Kenyan ribbon crossing the lower half of the symbol */}
-      <Path d="M10 56 C32 43 58 66 88 43 V52 C58 75 32 52 10 65 Z" fill={brandColors.red} />
-      <Path d="M10 66 C32 53 58 76 88 53 V62 C58 85 32 62 10 75 Z" fill={brandColors.black} />
-      <Path d="M10 76 C32 63 58 86 88 63 V72 C58 95 32 72 10 85 Z" fill={brandColors.green} />
+      {!mono ? (
+        <G transform="rotate(-16 50 52)">
+          <Ellipse cx={50} cy={52} rx={47} ry={29} fill="none" stroke={brandColors.pink} strokeWidth={2.4} />
+        </G>
+      ) : null}
 
-      {/* Shield + lock detail */}
-      <Path
-        d="M69 5 L84 10 V22 C84 32 78 39 69 43 C60 39 54 32 54 22 V10 Z"
-        fill={brandColors.navy900}
-        stroke={brandColors.white}
-        strokeWidth={2.4}
-        strokeLinejoin="round"
-      />
-      <Path d="M64.5 22 V18.5 a4.5 4.5 0 0 1 9 0 V22" fill="none" stroke={brandColors.white} strokeWidth={2.2} />
-      <Rect x={61.5} y={21.5} width={15} height={11} rx={2.2} fill={brandColors.white} />
-      <Circle cx={69} cy={26.3} r={2} fill={brandColors.navy900} />
-      <Rect x={68.25} y={26.5} width={1.5} height={3.4} fill={brandColors.navy900} />
+      <Path d={shieldPath} fill={mono || 'url(#kkShield)'} stroke={mono || 'url(#kkEdge)'} strokeWidth={2.6} strokeLinejoin="round" />
+
+      <G clipPath="url(#kkClip)">
+        {ribbon}
+        {!mono ? <Path d="M18 15 L50 6 L82 15 L82 34 C64 26 36 26 18 36 Z" fill="#FFFFFF" opacity={0.13} /> : null}
+      </G>
+
+      {/* KK monogram */}
+      <Path d="M33 27 V57 M47 29 L35 43 L47 59" fill="none" stroke={mono || brandColors.white} strokeWidth={5.4} strokeLinecap="square" strokeLinejoin="miter" />
+      <Path d="M51 27 V57 M65 29 L53 43 L65 59" fill="none" stroke={mono || brandColors.white} strokeWidth={5.4} strokeLinecap="square" strokeLinejoin="miter" />
     </Svg>
   );
+}
+
+/** Wordmark lockup: Kenya (white/navy) + Konnect (vivid pink). */
+export function brandWordmarkColors(dark = true) {
+  return {kenya: dark ? brandColors.white : brandColors.navy900, konnect: brandColors.pink};
 }

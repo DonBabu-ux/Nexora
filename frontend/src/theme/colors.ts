@@ -36,6 +36,7 @@ export const brandColors = {
   greenBright: '#2BD576',
   greenBorder: '#63E39A',
   greenText: '#D9FFE9',
+  pink: '#FF4F8B',
   red: '#D43D2A',
   black: '#111111',
   white: '#FFFFFF',
