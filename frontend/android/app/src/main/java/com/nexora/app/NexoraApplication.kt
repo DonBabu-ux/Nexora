@@ -23,7 +23,7 @@ class NexoraApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        Log.i("NexoraApplication", "NEXORA application started")
+        Log.i("NexoraApplication", "Kenya Konnect application started")
         // Network callbacks are registered by NexoraVpnService itself (onCreate).
     }
 }

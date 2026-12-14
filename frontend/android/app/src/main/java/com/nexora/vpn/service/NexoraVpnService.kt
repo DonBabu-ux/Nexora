@@ -30,7 +30,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * NEXORA VPN Service - Android VpnService scaffold.
+ * Kenya Konnect VPN Service - Android VpnService.
  *
  * Responsibilities (M3-M8):
  * - VpnService lifecycle + foreground notification

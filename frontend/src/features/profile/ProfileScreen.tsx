@@ -235,6 +235,7 @@ export default function ProfileScreen({navigation}: any) {
         <Body style={{marginTop:6}}>Kenya Konnect · VPN • Secure • Global</Body>
         <Body>App version 0.1.8 (build 5) · RouteShift hybrid gateway model</Body>
         <Button title="About this app" variant="ghost" onPress={() => Alert.alert('About Kenya Konnect', 'Kenya Konnect 0.1.8 (build 5).\n\nSecure VPN connectivity with RouteShift intelligent routing. Private keys stay on your device; the control plane never carries your traffic.')} />
+        <Button title="Legal (Terms, Privacy, AUP)" variant="ghost" onPress={() => navigation.getParent()?.navigate('Legal')} />
       </Card>
       <Card>
         <Button title="Log out" variant="danger" onPress={logout} />

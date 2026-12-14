@@ -15,12 +15,13 @@ import NetworkScreen from '../../features/network/NetworkScreen';
 import SecurityScreen from '../../features/security/SecurityScreen';
 import ProfileScreen from '../../features/profile/ProfileScreen';
 import PlansScreen from '../../features/payments/PlansScreen';
+import LegalScreen from '../../features/profile/LegalScreen';
 import {SplashExperience} from '../../components/splash/SplashExperience';
 import {loadSplashSelection, MASTER_SPLASH_ID} from '../../lib/splashSelection';
 
-export type AuthStackParamList = { Welcome: undefined; Login: undefined; Signup: undefined };
+export type AuthStackParamList = { Welcome: undefined; Login: undefined; Signup: undefined; Legal: { slug?: string } | undefined };
 export type AppTabsParamList = { HomeTab: undefined; NetworkTab: undefined; SecurityTab: undefined; ProfileTab: undefined };
-export type RootStackParamList = { Tabs: undefined; Plans: undefined };
+export type RootStackParamList = { Tabs: undefined; Plans: undefined; Legal: { slug?: string } | undefined };
 
 const AuthStack = createNativeStackNavigator<AuthStackParamList>();
 const Tabs = createBottomTabNavigator<AppTabsParamList>();
@@ -164,6 +165,7 @@ export default function RootNavigator() {
           }}>
           <Root.Screen name="Tabs" component={AppTabs} options={{headerShown: false}} />
           <Root.Screen name="Plans" component={PlansScreen} options={{title: 'Plans & Billing'}} />
+          <Root.Screen name="Legal" component={LegalScreen} options={{title: 'Legal'}} />
         </Root.Navigator>
       ) : (
         <AuthStack.Navigator
@@ -172,6 +174,7 @@ export default function RootNavigator() {
           <AuthStack.Screen name="Welcome" component={WelcomeScreen} />
           <AuthStack.Screen name="Login" component={LoginScreen} />
           <AuthStack.Screen name="Signup" component={SignupScreen} />
+          <AuthStack.Screen name="Legal" component={LegalScreen} options={{headerShown: true, title: 'Legal'}} />
         </AuthStack.Navigator>
       )}
     </NavigationContainer>

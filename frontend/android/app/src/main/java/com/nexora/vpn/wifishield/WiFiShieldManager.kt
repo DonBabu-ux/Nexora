@@ -94,7 +94,7 @@ class WiFiShieldManager(private val context: Context, private val vpnService: Vp
             isWeak -> {
                 // Weakly secured — warn but allow; VPN can be offered
                 Log.w("WiFiShield", "Weakly secured Wi-Fi detected: $ssid (WEP/WPA without WPA2); offering VPN protection")
-                // Show user prompt: "This network is weakly secured. Use NEXORA VPN?"
+                // Show user prompt: "This network is weakly secured. Use Kenya Konnect VPN?"
             }
             else -> {
                 // WPA2/WPA3 — normal; no automatic VPN unless user wants it

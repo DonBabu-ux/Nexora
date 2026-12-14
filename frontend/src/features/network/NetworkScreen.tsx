@@ -39,7 +39,7 @@ function Field({label, value, onChangeText, placeholder, keyboardType}: any) {
         autoCapitalize="none"
         autoCorrect={false}
         keyboardType={keyboardType}
-        style={{backgroundColor: '#0E1419', borderColor: colors.border, borderWidth: 1, color: colors.text, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15}}
+        style={{backgroundColor: colors.surfaceMuted, borderColor: colors.border, borderWidth: 1, color: colors.text, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15}}
       />
     </View>
   );
@@ -251,7 +251,7 @@ export default function NetworkScreen() {
               accessibilityLabel={`Select ${g.label || `${g.countryName} ${g.city}`}`}
               disabled={isGuest || g.selectable === false}
               onPress={() => { setSelectedGatewayId(selected ? '' : g.id); setSelectedCountry(g.countryCode); }}
-              style={{marginTop: 10, padding: 12, backgroundColor: '#0E1419', borderRadius: 12, borderWidth: 1, borderColor: selected ? colors.accent : colors.border}}>
+              style={{marginTop: 10, padding: 12, backgroundColor: colors.surfaceMuted, borderRadius: 12, borderWidth: 1, borderColor: selected ? colors.accent : colors.border}}>
               <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'}}>
                 <Text style={{color: colors.text, fontWeight: '700', flex: 1}}>{g.label || `${g.countryName} · ${g.city}`}</Text>
                 <TouchableOpacity accessibilityRole="button" accessibilityLabel={favorites.includes(g.id) ? 'Remove from favourites' : 'Add to favourites'} hitSlop={8} onPress={() => toggleFavorite(g.id)}>
@@ -300,7 +300,7 @@ export default function NetworkScreen() {
           {privateGateways.length === 0 ? (
             <Body style={{marginTop: 8}}>No private gateways registered yet.</Body>
           ) : privateGateways.map((g) => (
-            <View key={g.id} style={{marginTop: 10, padding: 12, backgroundColor: '#0E1419', borderRadius: 12, borderWidth: 1, borderColor: colors.border}}>
+            <View key={g.id} style={{marginTop: 10, padding: 12, backgroundColor: colors.surfaceMuted, borderRadius: 12, borderWidth: 1, borderColor: colors.border}}>
               <Text style={{color: colors.text, fontWeight: '700'}}>{g.displayName || g.label || 'My Private Gateway'}</Text>
               <Body style={{marginTop: 4}}>
                 Status: {g.registrationStatus || g.status} · Agent: {g.agentStatus || 'unknown'} · {g.countryName || ''}{g.city ? ` — ${g.city}` : ''}
@@ -328,7 +328,7 @@ export default function NetworkScreen() {
             </View>
           ) : null}
           {enrolSecret ? (
-            <View style={{marginTop: 12, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: '#0E1419'}}>
+            <View style={{marginTop: 12, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceMuted}}>
               <Text style={{color: colors.text, fontWeight: '700'}}>One-time enrolment secret (shown once)</Text>
               <Text selectable style={{color: colors.accentSoft, marginTop: 6}}>{enrolSecret}</Text>
               <Body style={{marginTop: 6}}>Set it as ENROLLMENT_SECRET in the gateway agent env, then start the agent. It expires soon and is single-use.</Body>

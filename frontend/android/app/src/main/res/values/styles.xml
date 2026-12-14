@@ -1,5 +1,5 @@
 <resources>
-    <style name="Theme.Nexora" parent="Theme.Material3.DayNight.NoActionBar">
+    <style name="Theme.KenyaKonnect" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="android:statusBarColor">#050D1F</item>
         <item name="android:navigationBarColor">#050D1F</item>
         <item name="android:windowBackground">@drawable/splash_window</item>

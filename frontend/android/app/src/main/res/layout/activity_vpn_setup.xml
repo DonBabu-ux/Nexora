@@ -10,7 +10,7 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="NEXORA"
+        android:text="Kenya Konnect"
         android:textSize="28sp"
         android:textStyle="bold"
         android:textColor="#2DD4BF"
@@ -29,7 +29,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="14dp"
         android:gravity="center"
-        android:text="NEXORA uses Android's VPN permission to create a secure WireGuard tunnel. You'll be asked to confirm."
+        android:text="Kenya Konnect uses Android's VPN permission to create a secure WireGuard tunnel. You'll be asked to confirm."
         android:textSize="14sp"
         android:textColor="#93A7B3" />
 </LinearLayout>

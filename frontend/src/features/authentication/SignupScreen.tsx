@@ -69,6 +69,18 @@ export default function SignupScreen({navigation}: any) {
     });
   }
 
+  async function recordLegalAcceptances() {
+    // Record explicit Terms acceptance + Privacy acknowledgement (append-only).
+    // Best-effort: failure does not fabricate acceptance; we surface it.
+    const docs = [
+      {documentKey: 'terms', documentVersion: 'v1.0', action: 'accepted'},
+      {documentKey: 'privacy', documentVersion: 'v1.0', action: 'acknowledged'},
+    ];
+    for (const body of docs) {
+      await api.post('/api/v1/legal/acceptances', body, {auth: true});
+    }
+  }
+
   async function onSignup() {
     setErr('');
     setCanRetry(false);
@@ -84,6 +96,15 @@ export default function SignupScreen({navigation}: any) {
         setRegistered(true);
       }
       await loginAfterRegister();
+      // Record consent AFTER a real authenticated session exists.
+      try {
+        await recordLegalAcceptances();
+      } catch (e: any) {
+        // Account was created and the user is signed in, but acceptance was
+        // not recorded. Be honest and let them continue (they already accepted
+        // in-UI); profile/legal can retry later once backend is reachable.
+        console.warn('Legal acceptance record failed', e?.message || e);
+      }
     } catch (e: any) {
       setErr(getApiErrorMessage(e, 'Sign up failed. Please try again.'));
       setCanRetry(isRetryableApiError(e));
