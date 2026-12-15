@@ -8,14 +8,31 @@ const num = (v, fallback) => {
 export const env = {
   nodeEnv: process.env.NODE_ENV || 'development',
   port: num(process.env.PORT, 3000),
-  host: process.env.HOST || '127.0.0.1',
-  db: {
-    host: process.env.DB_HOST || '127.0.0.1',
-    port: num(process.env.DB_PORT, 3306),
-    user: process.env.DB_USER || 'nexora',
-    password: process.env.DB_PASSWORD || '',
-    database: process.env.DB_NAME || 'nexora',
-  },
+  host: process.env.HOST || (process.env.VERCEL ? '0.0.0.0' : '127.0.0.1'),
+  db: (() => {
+    const url = process.env.DATABASE_URL || process.env.MYSQL_URL || '';
+    if (url) {
+      try {
+        const u = new URL(url);
+        return {
+          host: u.hostname || '127.0.0.1',
+          port: num(u.port, 3306),
+          user: decodeURIComponent(u.username || 'nexora'),
+          password: decodeURIComponent(u.password || ''),
+          database: (u.pathname || '').replace(/^\//, '') || 'nexora',
+        };
+      } catch (_e) {
+        // fall through to discrete env vars
+      }
+    }
+    return {
+      host: process.env.DB_HOST || process.env.MYSQLHOST || '127.0.0.1',
+      port: num(process.env.DB_PORT || process.env.MYSQLPORT, 3306),
+      user: process.env.DB_USER || process.env.MYSQLUSER || 'nexora',
+      password: process.env.DB_PASSWORD || process.env.MYSQLPASSWORD || '',
+      database: process.env.DB_NAME || process.env.MYSQLDATABASE || 'nexora',
+    };
+  })(),
   redisUrl: process.env.REDIS_URL || '',
   jwt: {
     accessSecret: process.env.JWT_ACCESS_SECRET || 'dev-access-secret-change-me',

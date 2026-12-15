@@ -3,7 +3,6 @@ import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import path from 'path';
-import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { env, assertSafeConfig } from './config/env.js';
 import routes from './routes/index.js';
@@ -60,7 +59,8 @@ app.use(express.json({
 app.use(cors({
   origin(origin, cb) {
     if (!origin) return cb(null, true); // native/mobile/CLI
-    if (env.corsOrigins.length === 0) return cb(null, false);
+    if (env.corsOrigins.length === 0) return cb(null, true); // safe default for mobile-only API; tighten via CORS_ORIGINS
+    if (env.corsOrigins.includes('*')) return cb(null, true);
     return cb(null, env.corsOrigins.includes(origin));
   },
 }));
@@ -76,15 +76,25 @@ app.use(routes);
 app.use(notFound);
 app.use(errorHandler);
 
-const server = app.listen(env.port, env.host, () => {
-  console.log(`[nexora] control-plane listening on http://${env.host}:${env.port} (${env.nodeEnv})`);
-  console.log('[nexora] NOTE: control plane does NOT carry user VPN traffic.');
-  startGatewayProvisioningJob();
-});
+const isVercel = Boolean(process.env.VERCEL);
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
-function shutdown(signal) {
-  console.log(`[nexora] ${signal} received, shutting down`);
-  server.close(() => process.exit(0));
+if (!isVercel && isMain) {
+  const server = app.listen(env.port, env.host, () => {
+    console.log(`[nexora] control-plane listening on http://${env.host}:${env.port} (${env.nodeEnv})`);
+    console.log('[nexora] NOTE: control plane does NOT carry user VPN traffic.');
+    startGatewayProvisioningJob();
+  });
+
+  function shutdown(signal) {
+    console.log(`[nexora] ${signal} received, shutting down`);
+    server.close(() => process.exit(0));
+  }
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
-process.on('SIGTERM', () => shutdown('SIGTERM'));
-process.on('SIGINT', () => shutdown('SIGINT'));
+
+// Vercel serverless: no long-lived process, no background job. DB must be
+// reachable from Vercel (set DB_* / DATABASE_URL env vars in Vercel project).
+
+export default app;

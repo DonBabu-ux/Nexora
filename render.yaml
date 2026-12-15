@@ -1,0 +1,44 @@
+# Render Blueprint — NEXORA / Kenya Konnect control plane (Node/Express + MySQL)
+#
+# NOTE: A blueprint only applies to services created from (or synced with) it.
+# If your service (e.g. nexora-qypr) was created manually in the dashboard,
+# either recreate it from this blueprint, or set the same values manually:
+#   Root Directory: backend
+#   Build Command:  npm ci || npm install
+#   Start Command:  npm run migrate && npm start
+#   Health Check Path: /health
+#
+# MySQL is NOT provided by Render — point DB_* at any MySQL reachable from
+# Render (e.g. TiDB Cloud Serverless / Aiven free tier). Migrations 0001-0014
+# are applied idempotently by `npm run migrate` on every start.
+services:
+  - type: web
+    name: nexora-control-plane
+    runtime: node
+    rootDir: backend
+    plan: free
+    buildCommand: npm ci || npm install
+    startCommand: npm run migrate && npm start
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: CORS_ORIGINS
+        value: ""
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        value: "3306"
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: DB_NAME
+        sync: false
+      - key: NEXORA_PUBLIC_BASE_URL
+        sync: false

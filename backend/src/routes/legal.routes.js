@@ -14,10 +14,15 @@ const DOCS = {
 };
 
 function resolveDoc(file) {
-  // docs/legal is at repo root (process cwd = backend/ when running server)
+  // Support local dev (cwd=backend/), repo-root, and Vercel/serverless bundles.
+  const here = path.dirname(new URL(import.meta.url).pathname);
   const candidates = [
-    path.resolve(process.cwd(), '../docs/legal', file),
     path.resolve(process.cwd(), 'docs/legal', file),
+    path.resolve(process.cwd(), '../docs/legal', file),
+    path.resolve(process.cwd(), 'backend/docs/legal', file),
+    path.resolve(here, '../../../docs/legal', file),
+    path.resolve(here, '../../../../docs/legal', file),
+    path.resolve(here, '../../docs/legal', file),
   ];
   for (const p of candidates) { if (fs.existsSync(p)) return p; }
   return null;

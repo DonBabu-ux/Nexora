@@ -16,6 +16,6 @@ const injected =
     : (globalThis as any).__KENYA_KONNECT_API_BASE_URL__;
 
 export const CONFIG = {
-  API_BASE_URL: String(injected || 'https://nexora-control-plane.onrender.com').replace(/\/+$/, ''),
+  API_BASE_URL: String(injected || 'https://nexora-qypr.onrender.com').replace(/\/+$/, ''),
   PAYSTACK_CALLBACK_URL: 'https://sparklewebapp.vercel.app/payment/callback',
 } as const;
